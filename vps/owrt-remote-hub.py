@@ -158,6 +158,15 @@ ACME_WEBROOT = STATE_DIR / "acme-webroot"
 # take longer than the old 75-second window while the reverse tunnel remains usable.
 ONLINE_AFTER_SECONDS = max(75, int(os.environ.get("OWRT_REMOTE_ONLINE_AFTER", "180")))
 DEFAULT_VLESS_PORT = int(os.environ.get("OWRT_REMOTE_VLESS_PORT", "8443"))
+# Разведение портов (ТЗ PORT-CONFIG-DEV-SPEC §5.2): слушатель Xray отдельно от
+# публичного порта, который Hub выдаёт агенту (vps_port). В sni-mux слушатель
+# живёт на loopback (8443), агент набирает публичный 443.
+XRAY_LISTEN_PORT = int(os.environ.get("OWRT_REMOTE_XRAY_LISTEN_PORT", str(DEFAULT_VLESS_PORT)))
+XRAY_LISTEN_HOST = os.environ.get("OWRT_REMOTE_XRAY_LISTEN_HOST", "0.0.0.0")
+# Базы туннельных портов (ТЗ §9): entry- и ssh-порты на узел.
+TUNNEL_BASE = int(os.environ.get("OWRT_REMOTE_TUNNEL_BASE", "18080"))
+TUNNEL_SSH_BASE = int(os.environ.get("OWRT_REMOTE_TUNNEL_SSH_BASE", str(TUNNEL_BASE + 1000)))
+TUNNEL_SSH_OFFSET = TUNNEL_SSH_BASE - TUNNEL_BASE
 REQUEST_QUEUE_SIZE = int(os.environ.get("OWRT_REMOTE_REQUEST_QUEUE_SIZE", "128"))
 ROUTER_PROXY_LIMIT = max(1, int(os.environ.get("OWRT_REMOTE_ROUTER_PROXY_LIMIT", "4")))
 PROXY_TIMEOUT = float(os.environ.get("OWRT_REMOTE_PROXY_TIMEOUT", "25"))
@@ -3604,9 +3613,9 @@ def init_db(conn):
     ensure_column(conn, "routers", "ssh_port", "integer not null default 22")
     ensure_column(conn, "routers", "notes", "text not null default ''")
     conn.execute(
-        """
+        f"""
         update routers
-        set ssh_entry_port = entry_port + 1000
+        set ssh_entry_port = entry_port + {TUNNEL_SSH_OFFSET}
         where coalesce(deleted_at, 0) = 0 and entry_port > 0 and (ssh_entry_port is null or ssh_entry_port = 0)
         """
     )
@@ -4263,7 +4272,7 @@ def upsert_router(conn, values):
         "public_url": keep_str("public_url", ""),
         "admin_host": keep_str("admin_host", "127.0.0.1"),
         "admin_port": keep_int("admin_port", 80),
-        "ssh_entry_port": keep_int("ssh_entry_port", int(values.get("entry_port") or 0) + 1000 if values.get("entry_port") else 0),
+        "ssh_entry_port": keep_int("ssh_entry_port", int(values.get("entry_port") or 0) + TUNNEL_SSH_OFFSET if values.get("entry_port") else 0),
         "ssh_vless_uuid": ssh_vless_uuid,
         "ssh_reverse_tag": ssh_reverse_tag,
         "ssh_host": keep_str("ssh_host", "127.0.0.1"),
@@ -4756,7 +4765,7 @@ def delete_router_note_entry(conn, router_id, note_id):
     return get_router(conn, router_id)
 
 
-def make_server_xray_config(rows, listen_host="0.0.0.0", listen_port=DEFAULT_VLESS_PORT, decryption="none"):
+def make_server_xray_config(rows, listen_host=XRAY_LISTEN_HOST, listen_port=XRAY_LISTEN_PORT, decryption="none"):
     clients = []
     inbounds = [
         {
@@ -24093,7 +24102,7 @@ input,select{{min-width:0;border:1px solid var(--line);border-radius:8px;padding
     <input name="name" placeholder="Название роутера" required>
     <select name="role"><option value="node">node</option><option value="main">main</option></select>
     <select name="group_id" id="routerGroupInput"><option value="">Без группы</option></select>
-    <input name="entry_port" placeholder="18080" inputmode="numeric" required>
+    <input name="entry_port" placeholder="{TUNNEL_BASE}" inputmode="numeric" required>
     <input name="vps_host" placeholder="VPS IP/domain" required>
     <button class="primary" type="submit">Добавить</button>
   </form>
@@ -26480,8 +26489,8 @@ function nextEntryPort(list) {{
     if (entry) used.add(entry);
     if (sshEntry) used.add(sshEntry);
   }});
-  let port = 18080;
-  while (used.has(port) || used.has(port + 1000)) port += 10;
+  let port = {TUNNEL_BASE};
+  while (used.has(port) || used.has(port + {TUNNEL_SSH_OFFSET})) port += 10;
   return port;
 }}
 
@@ -26855,7 +26864,7 @@ routerForm.addEventListener('submit', async (ev) => {{
   const body = new URLSearchParams(new FormData(ev.currentTarget));
   const id = String(body.get('id') || '').trim();
   const entryPort = Number(body.get('entry_port') || 0);
-  const sshEntryPort = entryPort + 1000;
+  const sshEntryPort = entryPort + {TUNNEL_SSH_OFFSET};
   const duplicateId = (window.ROUTERS || []).find(r => String(r.id) === id);
   const duplicatePort = (window.ROUTERS || []).find(r => Number(r.entry_port || 0) === entryPort || Number(r.ssh_entry_port || 0) === entryPort);
   const duplicateSshPort = (window.ROUTERS || []).find(r => Number(r.entry_port || 0) === sshEntryPort || Number(r.ssh_entry_port || 0) === sshEntryPort);
@@ -38532,7 +38541,7 @@ exit 127
                 router_id = clean_router_id(payload.get("id"))
                 payload["group_id"] = clean_router_group_id(payload.get("group_id"))
                 entry_port = int(payload.get("entry_port") or 0)
-                ssh_entry_port = int(payload.get("ssh_entry_port") or (entry_port + 1000))
+                ssh_entry_port = int(payload.get("ssh_entry_port") or (entry_port + TUNNEL_SSH_OFFSET))
                 if entry_port <= 0:
                     self.send_text(400, "entry_port должен быть больше 0")
                     return
@@ -38555,7 +38564,7 @@ exit 127
                     if ssh_port_owner:
                         self.send_text(
                             409,
-                            f"ssh_entry_port {ssh_entry_port} уже занят роутером '{ssh_port_owner['id']}'. Поставь entry_port так, чтобы entry_port + 1000 был свободен.",
+                            f"ssh_entry_port {ssh_entry_port} уже занят роутером '{ssh_port_owner['id']}'. Поставь entry_port так, чтобы entry_port + {TUNNEL_SSH_OFFSET} был свободен.",
                         )
                         return
                     if not router_group_exists(conn, payload["group_id"]):
@@ -39297,7 +39306,7 @@ def cmd_add_router(args):
                 "public_url": args.public_url,
                 "admin_host": args.admin_host,
                 "admin_port": args.admin_port,
-                "ssh_entry_port": args.ssh_entry_port or args.entry_port + 1000,
+                "ssh_entry_port": args.ssh_entry_port or args.entry_port + TUNNEL_SSH_OFFSET,
                 "ssh_vless_uuid": args.ssh_vless_uuid,
                 "ssh_reverse_tag": args.ssh_reverse_tag,
                 "ssh_host": args.ssh_host,
@@ -39318,7 +39327,7 @@ def cmd_set_entry_port(args):
         old_entry = int(row["entry_port"] or 0)
         old_ssh_entry = int(row["ssh_entry_port"] or 0)
         new_entry = int(args.entry_port)
-        new_ssh_entry = new_entry + 1000 if old_ssh_entry in (0, old_entry + 1000) else old_ssh_entry
+        new_ssh_entry = new_entry + TUNNEL_SSH_OFFSET if old_ssh_entry in (0, old_entry + TUNNEL_SSH_OFFSET) else old_ssh_entry
         owner = get_router_by_any_port(conn, new_entry, router_id)
         if owner:
             raise SystemExit(f"entry_port {new_entry} already used by {owner['id']}")
@@ -39556,8 +39565,8 @@ def parser():
     ls.set_defaults(func=cmd_list)
 
     rx = sub.add_parser("render-xray", help="render VPS Xray config")
-    rx.add_argument("--listen-host", default="0.0.0.0")
-    rx.add_argument("--listen-port", type=int, default=DEFAULT_VLESS_PORT)
+    rx.add_argument("--listen-host", default=XRAY_LISTEN_HOST)
+    rx.add_argument("--listen-port", type=int, default=XRAY_LISTEN_PORT)
     rx.add_argument("--decryption", default="none")
     rx.add_argument("--out", default="-")
     rx.set_defaults(func=cmd_render_xray)
