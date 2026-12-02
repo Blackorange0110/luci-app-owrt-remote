@@ -18,11 +18,13 @@
 | `patches/` | Идемпотентные патчи hub/агента (Reality, TLS, харденинг, подавление ложного апдейта) |
 | `audit-v126/` | Аудит v126: patch + report + ТЗ для разработчика + пропатченный hub |
 | `_agent_v126/owrt-remote` | Пропатченный агент OpenWrt (Reality-транспорт) |
+| `install-agent.sh` | Инсталлер агента для конечного пользователя (Reality, без секретов) |
 | `nginx/` | SNI-mux, TLS-терминатор панели, камуфляжный сайт |
 | `systemd/owrt-remote.service` | Харденинг + пин self-update |
 | `camouflage/` | Статические файлы камуфляжного сайта |
 | `docs/DOMAINS.md` | Все домены зоны example.com и их назначение |
 | `docs/INSTALL-EXTENDED.md` | Расширенная инструкция по установке |
+| `docs/ERROR-REVIEW.md` | Работа над ошибками развёртывания VPS + агент |
 | `docs/UPSTREAM-NOTES.md` | Отчёт для разработчика апстрима: что изменено и предложения |
 
 ## Главные изменения
@@ -41,6 +43,31 @@
 Ключи, пароли и токены в этот репозиторий **не кладутся** — в `patches/` вместо
 Reality-ключей стоят плейсхолдеры `<REALITY_*_KEY>`. Реальные значения — в
 KeePass / env. Перечень того, где что лежит, — в `docs/INSTALL-EXTENDED.md`.
+
+## Установка агента (конечный пользователь)
+
+На роутере OpenWrt под root, без клонирования репозитория:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main/install-agent.sh -o /tmp/install-agent.sh
+
+OWRT_ROUTER_ID=my-router \
+OWRT_HUB_URL=https://hub.example.com \
+OWRT_HUB_TOKEN=... \
+OWRT_VPS_HOST=status.example.com \
+OWRT_VLESS_UUID=... \
+OWRT_SSH_VLESS_UUID=... \
+OWRT_REALITY_PUBLIC_KEY=... \
+OWRT_REALITY_SHORT_ID=... \
+sh /tmp/install-agent.sh
+```
+
+Значения `OWRT_HUB_TOKEN`, `OWRT_VLESS_UUID`, `OWRT_SSH_VLESS_UUID`,
+`OWRT_REALITY_PUBLIC_KEY`, `OWRT_REALITY_SHORT_ID` выдаёт оператор Hub / панель.
+Секреты в скрипт не вшиты и передаются только через переменные окружения.
+Скрипт идемпотентен, ставит Reality-агента, xray (по архитектуре/пакету
+автоматически) и стартует сервис. Разбор ошибок развёртывания —
+[docs/ERROR-REVIEW.md](docs/ERROR-REVIEW.md).
 
 ## Быстрый старт
 
