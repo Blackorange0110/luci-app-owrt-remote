@@ -1,5 +1,7 @@
 # luci-app-owrt-remote — форк Blackorange
 
+**Версия: 2.0 beta**
+
 Форк [kzolotarev95/luci-app-owrt-remote](https://github.com/kzolotarev95/luci-app-owrt-remote),
 закреплённый на коммите `a11ebe4f8a4a2fcf247852fa3a44ed64ecdc310e` (2026-11-27).
 Оригинальный README сохранён как [UPSTREAM-README.md](UPSTREAM-README.md).
