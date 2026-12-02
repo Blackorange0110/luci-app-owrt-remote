@@ -1,116 +1,110 @@
 #!/bin/sh
 # =============================================================================
-# OWRT Remote — инсталлер агента для конечного пользователя (Reality).
+# OWRT Remote — установщик агента для конечного пользователя (2.0.1-beta).
 #
-#   Запускать на роутере OpenWrt под root. Скрипт не содержит секретов:
-#   все ключи/токены передаются через переменные окружения.
+#   Запускать на роутере OpenWrt под root:
 #
-#   Публичный репозиторий:
-#     https://github.com/Blackorange0110/luci-app-owrt-remote
+#     OWRT_HUB_TOKEN=<токен> OWRT_ROUTER_ID=<id> sh install-agent.sh
 #
-#   Пример (одной строкой, значения выдают в панели Hub / оператор):
-#     OWRT_ROUTER_ID=my-router \
-#     OWRT_HUB_URL=https://hub.example.com \
-#     OWRT_HUB_TOKEN=... \
-#     OWRT_VPS_HOST=status.example.com \
-#     OWRT_VLESS_UUID=... \
-#     OWRT_SSH_VLESS_UUID=... \
-#     OWRT_REALITY_PUBLIC_KEY=... \
-#     OWRT_REALITY_SHORT_ID=... \
-#     sh install-agent.sh
-#
-#   Требуемые переменные (Reality, по умолчанию):
-#     OWRT_HUB_URL           — URL панели Hub (https://…)
-#     OWRT_HUB_TOKEN         — токен агента (Bearer для /api/heartbeat)
-#     OWRT_VPS_HOST          — хост VPS, куда идёт reverse-туннель
-#     OWRT_VLESS_UUID        — VLESS UUID основного туннеля
-#     OWRT_SSH_VLESS_UUID    — VLESS UUID SSH-туннеля
-#     OWRT_REALITY_PUBLIC_KEY— публичный ключ Reality (X25519, base64url)
-#     OWRT_REALITY_SHORT_ID  — shortId Reality
+#   Что указывает конечный пользователь (выдаёт оператор / панель Hub):
+#     OWRT_HUB_TOKEN   — токен агента для этого роутера (Bearer для /api/heartbeat).
+#     OWRT_ROUTER_ID   — идентификатор роутера, под которым он заведён в Hub.
+#                        Важно: токен привязан к id + vless_uuid в Hub, поэтому
+#                        id обязан совпадать с тем, что зарегистрировал оператор.
+#     OWRT_ROUTER_NAME — (необязательно) человекочитаемое имя для панели.
+#                        По умолчанию = OWRT_ROUTER_ID.
 #
 #   Необязательные:
-#     OWRT_ROUTER_ID         — id роутера (по умолчанию hostname)
-#     OWRT_ROUTER_NAME       — имя роутера (по умолчанию = id)
-#     OWRT_PUBLIC_URL        — публичный URL Hub (по умолчанию = HUB_URL)
-#     OWRT_VPS_PORT          — порт VPS (по умолчанию 443)
-#     OWRT_REALITY_SERVER_NAME — SNI Reality (по умолчанию = VPS_HOST)
-#     OWRT_REALITY_FINGERPRINT — fingerprint (по умолчанию firefox)
-#     OWRT_REALITY_SPIDER_X    — spiderX (по умолчанию /)
-#     OWRT_INSTALL_BASE        — базовый URL файлов (по умолчанию raw main)
+#     OWRT_HUB_URL      — URL панели Hub. По умолчанию https://mos-hub.example.com
+#     OWRT_INSTALL_BASE — базовый URL файлов агента. По умолчанию публичный raw-репозиторий.
+#     OWRT_CONFIG_URL   — прямой URL готового конфига (вывод /router/<id>/config),
+#                         если оператор размещает его отдельно от Hub.
+#     OWRT_CONFIG_FILE  — локальный файл с готовым конфигом (альтернатива URL).
+#
+#   Порядок работы:
+#     1) скачивает файлы агента с публичного репозитория;
+#     2) генерирует ключ локальной панели /etc/owrt-remote/web.key;
+#     3) прописывает минимальный UCI-конфиг (hub_url, hub_token, id, имя);
+#     4) получает полный конфиг туннеля (vless_uuid, ssh_vless_uuid, Reality
+#        параметры, vps_host) с Hub через GET /api/agent/config (Bearer-токен)
+#        и применяет его;
+#     5) готовит Xray, включает и перезапускает сервис, шлёт первый heartbeat.
+#
+#   Скрипт не содержит секретов: все токены и ключи передаются переменными
+#   окружения либо приходят из Hub. Публичный репозиторий:
+#     https://github.com/Blackorange0110/luci-app-owrt-remote
 # =============================================================================
 
 set -eu
 
-# ---- Параметры из окружения ------------------------------------------------
+# ---- Параметры -------------------------------------------------------------
+OWRT_HUB_URL="${OWRT_HUB_URL:-https://mos-hub.example.com}"
 OWRT_INSTALL_BASE="${OWRT_INSTALL_BASE:-https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main}"
 
+OWRT_HUB_TOKEN="${OWRT_HUB_TOKEN:-}"
 OWRT_ROUTER_ID="${OWRT_ROUTER_ID:-}"
 OWRT_ROUTER_NAME="${OWRT_ROUTER_NAME:-}"
-OWRT_HUB_URL="${OWRT_HUB_URL:-}"
-OWRT_HUB_TOKEN="${OWRT_HUB_TOKEN:-}"
-OWRT_PUBLIC_URL="${OWRT_PUBLIC_URL:-}"
-OWRT_VPS_HOST="${OWRT_VPS_HOST:-}"
-OWRT_VPS_PORT="${OWRT_VPS_PORT:-443}"
-OWRT_VLESS_UUID="${OWRT_VLESS_UUID:-}"
-OWRT_SSH_VLESS_UUID="${OWRT_SSH_VLESS_UUID:-}"
-OWRT_TRANSPORT_SECURITY="${OWRT_TRANSPORT_SECURITY:-reality}"
-OWRT_REALITY_SERVER_NAME="${OWRT_REALITY_SERVER_NAME:-}"
-OWRT_REALITY_PUBLIC_KEY="${OWRT_REALITY_PUBLIC_KEY:-}"
-OWRT_REALITY_SHORT_ID="${OWRT_REALITY_SHORT_ID:-}"
-OWRT_REALITY_FINGERPRINT="${OWRT_REALITY_FINGERPRINT:-firefox}"
-OWRT_REALITY_SPIDER_X="${OWRT_REALITY_SPIDER_X:-/}"
+OWRT_CONFIG_URL="${OWRT_CONFIG_URL:-}"
+OWRT_CONFIG_FILE="${OWRT_CONFIG_FILE:-}"
 
-CONFIG_SECTION="owrtremote.main"
+CONFIG="owrtremote"
+SECTION="main"
 
 log()  { printf '%s\n' "$*"; }
-warn() { printf '%s\n' "[warn] $*" >&2; }
-die()  { printf '%s\n' "[error] $*" >&2; exit 1; }
+warn() { printf '[warn] %s\n' "$*" >&2; }
+die()  { printf '[error] %s\n' "$*" >&2; exit 1; }
 
-require() { # require <value> <env-name>
-	[ -n "$1" ] || die "нет обязательной переменной $2 (см. шапку скрипта)"
+# ---- Вспомогательные -------------------------------------------------------
+slug() {
+	printf '%s' "$1" \
+		| tr '[:upper:]' '[:lower:]' \
+		| sed 's/[^a-z0-9_-]/-/g; s/-\{2,\}/-/g; s/^-//; s/-$//'
 }
 
-is_uuid() {
-	printf '%s' "$1" | grep -Eq '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+uci_has_section() {
+	uci -q get "$CONFIG.$SECTION" >/dev/null 2>&1
 }
 
-# ---- 1. Проверки -----------------------------------------------------------
+ensure_uci_section() {
+	# Современный ucode-uci в OpenWrt 25.x создаёт именованную секцию только
+	# через `uci set`; на старых версиях надёжнее сразу записать файл.
+	if uci_has_section; then
+		return 0
+	fi
+	if [ -e /etc/config/owrtremote ]; then
+		uci set "$CONFIG.$SECTION=remote" >/dev/null 2>&1 || true
+		if ! uci_has_section; then
+			die "не удалось создать секцию $CONFIG.$SECTION"
+		fi
+	else
+		printf "config remote 'main'\n" > /etc/config/owrtremote
+	fi
+}
+
+uci_set() {
+	uci set "$CONFIG.$SECTION.$1=$2"
+}
+
+# ---- 1. Проверки окружения -------------------------------------------------
 [ "$(id -u)" = 0 ] || die "запускай под root"
-[ -r /etc/openwrt_release ] || die "это не OpenWrt (/etc/openwrt_release не найден)"
+[ -r /etc/openwrt_release ] || die "это не OpenWrt: /etc/openwrt_release не найден"
 command -v uci >/dev/null 2>&1 || die "не найден uci"
 command -v curl >/dev/null 2>&1 || die "не найден curl (установи пакет curl)"
 
-require "$OWRT_HUB_URL" "OWRT_HUB_URL"
-require "$OWRT_HUB_TOKEN" "OWRT_HUB_TOKEN"
-require "$OWRT_VPS_HOST" "OWRT_VPS_HOST"
-require "$OWRT_VLESS_UUID" "OWRT_VLESS_UUID"
-require "$OWRT_SSH_VLESS_UUID" "OWRT_SSH_VLESS_UUID"
+[ -n "$OWRT_HUB_TOKEN" ] || die "нет OWRT_HUB_TOKEN (выдаёт оператор / панель Hub)"
 
-is_uuid "$OWRT_VLESS_UUID" || die "OWRT_VLESS_UUID не похож на UUID"
-is_uuid "$OWRT_SSH_VLESS_UUID" || die "OWRT_SSH_VLESS_UUID не похож на UUID"
+[ -n "$OWRT_ROUTER_NAME" ] || OWRT_ROUTER_NAME="${OWRT_ROUTER_ID:-}"
+[ -n "$OWRT_ROUTER_ID" ] || OWRT_ROUTER_ID="$(slug "$OWRT_ROUTER_NAME")"
+[ -n "$OWRT_ROUTER_ID" ] || die "не удалось определить router_id"
+[ -n "$OWRT_ROUTER_NAME" ] || OWRT_ROUTER_NAME="$OWRT_ROUTER_ID"
 
-case "$OWRT_TRANSPORT_SECURITY" in
-	reality)
-		require "$OWRT_REALITY_PUBLIC_KEY" "OWRT_REALITY_PUBLIC_KEY"
-		require "$OWRT_REALITY_SHORT_ID" "OWRT_REALITY_SHORT_ID"
-		;;
-	tls|none) ;;
-	*) die "OWRT_TRANSPORT_SECURITY должен быть reality|tls|none" ;;
-esac
+log "== OWRT Remote: установка агента =="
+log "router_id : $OWRT_ROUTER_ID"
+log "name      : $OWRT_ROUTER_NAME"
+log "hub_url   : $OWRT_HUB_URL"
+log "install   : $OWRT_INSTALL_BASE"
 
-[ -z "$OWRT_ROUTER_ID" ] && OWRT_ROUTER_ID="$(hostname 2>/dev/null || printf 'openwrt')"
-[ -z "$OWRT_ROUTER_NAME" ] && OWRT_ROUTER_NAME="$OWRT_ROUTER_ID"
-[ -z "$OWRT_PUBLIC_URL" ] && OWRT_PUBLIC_URL="$OWRT_HUB_URL"
-[ -z "$OWRT_REALITY_SERVER_NAME" ] && OWRT_REALITY_SERVER_NAME="$OWRT_VPS_HOST"
-
-log "== OWRT Remote agent installer =="
-log "router_id  : $OWRT_ROUTER_ID"
-log "hub_url    : $OWRT_HUB_URL"
-log "vps_host   : $OWRT_VPS_HOST:$OWRT_VPS_PORT"
-log "transport  : $OWRT_TRANSPORT_SECURITY"
-log "install_base: $OWRT_INSTALL_BASE"
-
-# ---- 2. Загрузка файлов агента --------------------------------------------
+# ---- 2. Загрузка файлов агента ---------------------------------------------
 install_one() { # install_one <repo-path> <dest> <mode>
 	src="$1"; dst="$2"; mode="$3"
 	mkdir -p "$(dirname "$dst")"
@@ -127,7 +121,7 @@ while IFS='|' read -r src dst mode; do
 	case "$src" in ''|'#'*) continue ;; esac
 	install_one "$src" "$dst" "$mode"
 done <<'MANIFEST'
-_agent_v126/owrt-remote|/usr/sbin/owrt-remote|755
+files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
 files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
 files/etc/hotplug.d/iface/99-owrt-remote|/etc/hotplug.d/iface/99-owrt-remote|755
 files/etc/owrt-remote/xray-trusted-catalog|/etc/owrt-remote/xray-trusted-catalog|644
@@ -149,7 +143,7 @@ files/www/luci-static/resources/owrt_remote_update.js|/www/luci-static/resources
 files/www/luci-static/resources/view/owrt_remote.js|/www/luci-static/resources/view/owrt_remote.js|644
 MANIFEST
 
-# ---- 3. Ключ панели (web.key) ---------------------------------------------
+# ---- 3. Ключ локальной панели (web.key) ------------------------------------
 log "-- ключ панели web.key --"
 mkdir -p /etc/owrt-remote
 umask 077
@@ -166,70 +160,83 @@ if [ ! -s /etc/owrt-remote/web.key ]; then
 fi
 chmod 0600 /etc/owrt-remote/web.key
 
-# ---- 4. Конфигурация UCI ---------------------------------------------------
-log "-- конфигурация uci ($CONFIG_SECTION) --"
-if ! uci -q get "$CONFIG_SECTION" >/dev/null 2>&1; then
-	printf "config remote 'main'\n" > /etc/config/owrtremote
-fi
+# ---- 4. Минимальный UCI-конфиг ---------------------------------------------
+# До выдачи полного конфига туннель намеренно выключен (enabled=0), чтобы
+# сервис не крутил render-client вхолостую без vless_uuid.
+log "-- базовый конфиг uci ($CONFIG.$SECTION) --"
+ensure_uci_section
 
-uci_set() { uci set "$CONFIG_SECTION.$1=$2"; }
-
-uci_set enabled '1'
+uci_set enabled '0'
 uci_set router_id "$OWRT_ROUTER_ID"
 uci_set router_name "$OWRT_ROUTER_NAME"
 uci_set role 'node'
 uci_set hub_url "$OWRT_HUB_URL"
 uci_set hub_token "$OWRT_HUB_TOKEN"
-uci_set public_url "$OWRT_PUBLIC_URL"
 uci_set heartbeat_interval '30'
 uci_set xray_bin '/usr/bin/xray'
 uci_set xray_config '/etc/xray/owrt-remote-client.json'
-uci_set vps_host "$OWRT_VPS_HOST"
-uci_set vps_host_mode 'manual'
-uci_set vps_port "$OWRT_VPS_PORT"
-uci_set vless_uuid "$OWRT_VLESS_UUID"
-uci_set ssh_vless_uuid "$OWRT_SSH_VLESS_UUID"
-uci_set vless_encryption 'none'
-uci_set vless_flow ''
-uci_set reverse_tag 'reverse-in'
-uci_set ssh_reverse_tag 'reverse-in-ssh'
-uci_set admin_host '127.0.0.1'
-uci_set admin_port '80'
-uci_set ssh_host '127.0.0.1'
-uci_set ssh_port '22'
-uci_set wan_direct '0'
-uci_set wan_interface 'wan'
-uci_set transport_security "$OWRT_TRANSPORT_SECURITY"
-uci_set tls_server_name "$OWRT_REALITY_SERVER_NAME"
+uci_set vps_host_mode 'auto'
+uci commit "$CONFIG"
 
-case "$OWRT_TRANSPORT_SECURITY" in
-	reality)
-		uci_set reality_server_name "$OWRT_REALITY_SERVER_NAME"
-		uci_set reality_public_key "$OWRT_REALITY_PUBLIC_KEY"
-		uci_set reality_short_id "$OWRT_REALITY_SHORT_ID"
-		uci_set reality_fingerprint "$OWRT_REALITY_FINGERPRINT"
-		uci_set reality_spider_x "$OWRT_REALITY_SPIDER_X"
-		;;
-esac
+# ---- 5. Полный конфиг туннеля ----------------------------------------------
+apply_config_script() { # apply_config_script <file>
+	script="$1"
+	# Полный конфиг из Hub выполняет: uci set (vless_uuid, ssh_vless_uuid,
+	# reality_*, vps_host, enabled=1) -> uci commit -> render-client ->
+	# /etc/init.d/owrt-remote enable -> restart -> heartbeat.
+	log "-- подготовка Xray --"
+	owrt-remote prepare-xray || warn "prepare-xray не прошёл; Xray можно доставить позже из панели"
+	log "-- применение полного конфига --"
+	sh "$script" || die "не удалось применить конфиг туннеля ($script)"
+	return 0
+}
 
-uci commit owrtremote
-chmod 0600 /etc/config/owrtremote 2>/dev/null || true
+config_file=""
+config_tmp=""
 
-# ---- 5. Xray ---------------------------------------------------------------
-log "-- установка xray (архитектура/пакет определяются автоматически) --"
-owrt-remote prepare-xray
+if [ -n "$OWRT_CONFIG_FILE" ]; then
+	[ -r "$OWRT_CONFIG_FILE" ] || die "OWRT_CONFIG_FILE не найден: $OWRT_CONFIG_FILE"
+	config_file="$OWRT_CONFIG_FILE"
+elif [ -n "$OWRT_CONFIG_URL" ]; then
+	config_tmp="$(mktemp "${TMPDIR:-/tmp}/owrt-config.XXXXXX")"
+	trap 'rm -f "$config_tmp"' EXIT
+	log "-- загрузка конфига: $OWRT_CONFIG_URL --"
+	curl -fsSL --retry 3 --retry-delay 2 -o "$config_tmp" "$OWRT_CONFIG_URL" \
+		|| die "не удалось скачать конфиг с $OWRT_CONFIG_URL"
+	config_file="$config_tmp"
+else
+	# Основной путь: Hub сам отдаёт конфиг роутеру по его Bearer-токену.
+	config_tmp="$(mktemp "${TMPDIR:-/tmp}/owrt-config.XXXXXX")"
+	trap 'rm -f "$config_tmp"' EXIT
+	log "-- получение конфига с Hub --"
+	if curl -fsSL --retry 3 --retry-delay 2 \
+		-H "Authorization: Bearer $OWRT_HUB_TOKEN" \
+		-o "$config_tmp" \
+		"$OWRT_HUB_URL/api/agent/config"; then
+		config_file="$config_tmp"
+	else
+		warn "Hub не вернул конфиг туннеля (эндпоинт /api/agent/config недоступен)"
+		warn "файлы агента установлены; туннель заработает после того, как оператор применит конфиг через панель Hub"
+		config_file=""
+	fi
+fi
 
-# ---- 6. Старт сервиса ------------------------------------------------------
-log "-- старт сервиса --"
-/etc/init.d/owrt-remote enable
-/etc/init.d/owrt-remote restart
+if [ -n "$config_file" ]; then
+	apply_config_script "$config_file"
+fi
 
-# ---- 7. Проверка -----------------------------------------------------------
-log "-- проверка --"
-sleep 3
-owrt-remote status || warn "owrt-remote status завершился с ошибкой"
-owrt-remote heartbeat || warn "первый heartbeat не прошёл (проверь hub_url/token и сеть)"
+# ---- 6. Регистрация --------------------------------------------------------
+log "-- heartbeat --"
+if owrt-remote heartbeat; then
+	log "Heartbeat: OK; роутер зарегистрирован в Hub."
+else
+	warn "первый heartbeat не прошёл (проверь hub_url/token, сеть и выдачу конфига)"
+fi
 
 log ""
-log "Готово. Открой Hub ($OWRT_HUB_URL) — роутер должен появиться онлайн."
-log "Локально: LuCI > Services > OpenWrt Remote; статус: owrt-remote status."
+log "Готово."
+log "Панель Hub: $OWRT_HUB_URL"
+log "Локально:   LuCI > Services > OpenWrt Remote; статус: owrt-remote status"
+if [ -z "$config_file" ]; then
+	log "Внимание: конфиг туннеля ещё не применён — свяжись с оператором."
+fi

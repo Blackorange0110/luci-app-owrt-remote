@@ -23653,6 +23653,38 @@ exit 127
             except (ValueError, TypeError) as exc:
                 self.send_json(400, {'ok': False, 'error': str(exc)})
             return
+        if path == "/api/agent/config":
+            # Агент получает собственный полный конфиг туннеля по своему
+            # Bearer-токену. Идентификатор роутера не требуется: токен сам по
+            # себе однозначно привязан к id + vless_uuid, поэтому находим
+            # роутер по совпадению производного токена, без раскрытия id в URL.
+            auth = self.headers.get("Authorization", "")
+            if not auth.startswith("Bearer "):
+                self.send_json(401, {"ok": False, "error": "bad router agent credential"})
+                return
+            token = auth[7:].strip()
+            matched = None
+            with self.app.conn() as conn:
+                for candidate in list_router_rows(conn):
+                    if secrets.compare_digest(token, router_agent_token(candidate, self.app.agent_token)):
+                        matched = candidate
+                        break
+            if matched is None:
+                self.send_json(401, {"ok": False, "error": "bad router agent credential"})
+                return
+            hub_update, hub_url, config_vps_host = router_current_hub_bundle(
+                matched, self.app.public_url, self.request_origin(), self.headers.get("Host", ""),
+            )
+            self.send_text(
+                200,
+                make_openwrt_config(
+                    matched,
+                    hub_url,
+                    vps_host_override=config_vps_host,
+                    public_url_override=hub_update.get("public_url", ""),
+                ),
+            )
+            return
         if path == "/api/heartbeat":
             try:
                 payload = self.read_payload()
