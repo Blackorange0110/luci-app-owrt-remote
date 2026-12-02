@@ -9,17 +9,17 @@ OWRT Hub (панель + reverse-транспорт), VPN-транспорт (к
 
 | FQDN | Подсистема | Назначение | Резолвится в | Cloudflare proxied | Порты |
 |---|---|---|---|---|---|
-| `hub.example.com` | OWRT Hub | Веб-панель управления роутерами | 192.0.2.10 / 192.0.2.11 (CF), origin orienta:443 | да | 443, 80 |
+| `hub.example.com` | OWRT Hub | Веб-панель управления роутерами | 192.0.2.10 / 192.0.2.11 (CF), origin vps-host:443 | да | 443, 80 |
 | `status.example.com` | OWRT Hub | Reality selfSNI + камуфляжный сайт | 203.0.113.10 (прямой) | **нет** (обязателен прямой резолв) | 443 |
 | `owrt.example.com` | OWRT Hub | Устаревший reverse-SNI (не маршрутизируется) | 203.0.113.10 | нет | — |
-| `example.com` | apex | Корень зоны; используется как Reality-SNI для base | — | — | — |
-| `base.example.com` | VPN-транспорт | Конечная точка base VPS (reality/tls/trojan/hysteria) | 203.0.113.20 | — | 443 |
-| `ruru.example.com` | VPN-транспорт | Конечная точка ruru VPS (reality/tls/trojan/hysteria) | 203.0.113.30 | — | 443 |
-| `th.example.com` | VPN-транспорт | Конечная точка th VPS (reality/tls/hysteria) | th (ssh-хост) | — | 443 |
-| `mow.example.com` | Reality-SNI | SNI, который предъявляют клиенты ruru-Reality | — | — | — |
-| `thome.example.com` | Reality-SNI | SNI, который предъявляют клиенты th-Reality | — | — | — |
-| `mos.example.com` | Инфраструктура | Сервер разработчика (mos) | 203.0.113.40 | — | 22 (ssh) |
-| `test-wrtbag.duckdns.org` | Тест | Публикация тестовых артефактов аудита | — | — | — |
+| `example.com` | apex | Корень зоны; используется как Reality-SNI для vpn-a | — | — | — |
+| `base.example.com` | VPN-транспорт | Конечная точка vpn-a VPS (reality/tls/trojan/hysteria) | 203.0.113.20 | — | 443 |
+| `ruru.example.com` | VPN-транспорт | Конечная точка vpn-b VPS (reality/tls/trojan/hysteria) | 203.0.113.30 | — | 443 |
+| `th.example.com` | VPN-транспорт | Конечная точка vpn-c VPS (reality/tls/hysteria) | vpn-c (ssh-хост) | — | 443 |
+| `mow.example.com` | Reality-SNI | SNI, который предъявляют клиенты vpn-b-Reality | — | — | — |
+| `thome.example.com` | Reality-SNI | SNI, который предъявляют клиенты vpn-c-Reality | — | — | — |
+| `dev.example.com` | Инфраструктура | Сервер разработчика (dev) | 203.0.113.40 | — | 22 (ssh) |
+| `router-2.duckdns.org` | Тест | Публикация тестовых артефактов аудита | — | — | — |
 
 ## OWRT Hub — подробно
 
@@ -27,7 +27,7 @@ OWRT Hub (панель + reverse-транспорт), VPN-транспорт (к
 
 - Веб-интерфейс OWRT Hub, логин `admin` (пароль задаётся при установке, хранится
   в `hub-auth.json`, в репозиторий не кладётся).
-- Cloudflare-proxied: наружу резолвится в CF-адреса, origin = orienta:443.
+- Cloudflare-proxied: наружу резолвится в CF-адреса, origin = vps-host:443.
 - Маршрут на origin (nginx SNI-mux, `nginx/stream.conf`):
   `hub.example.com` → `127.0.0.1:8444` (nginx TLS-терминатор) → `127.0.0.1:8088` (Hub).
 - LE-сертификат: `/etc/letsencrypt/live/hub.example.com/`.
@@ -56,10 +56,10 @@ OWRT Hub (панель + reverse-транспорт), VPN-транспорт (к
 Эти домены относятся к обфусцированному релею (VLESS-Reality / TLS-WS /
 Trojan-gRPC / Hysteria2) и задокументированы для полноты картины зоны:
 
-- `base.example.com` — base VPS (203.0.113.20). Reality-SNI для него —
+- `base.example.com` — vpn-a VPS (203.0.113.20). Reality-SNI для него —
   `example.com` (apex).
-- `ruru.example.com` — ruru VPS (203.0.113.30). Reality-SNI — `mow.example.com`.
-- `th.example.com` — th VPS. Reality-SNI — `thome.example.com`.
+- `ruru.example.com` — vpn-b VPS (203.0.113.30). Reality-SNI — `mow.example.com`.
+- `th.example.com` — vpn-c VPS. Reality-SNI — `thome.example.com`.
 
 Ключи и пароли этих транспортных линков (pbk/sid/пароли hysteria2) в репозиторий
 не входят; они в конфигах роутеров и в хранилище секретов.
@@ -67,7 +67,7 @@ Trojan-gRPC / Hysteria2) и задокументированы для полно
 ## DNS-замечания
 
 - Зона обслуживается в Cloudflare; токен API — `/root/.secrets/cloudflare.ini`
-  на codex-lv (в git не кладётся).
+  на vps-host (в git не кладётся).
 - `status.example.com` — единственный домен OWRT Hub, которому **нельзя**
   включать Cloudflare-proxy (см. выше).
 - Остальные OWRT Hub домены можно проксировать; `hub` проксируется.

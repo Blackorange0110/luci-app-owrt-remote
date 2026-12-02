@@ -1,7 +1,7 @@
-# Работа над ошибками — развёртывание VPS (mos) + агент TR3000
+# Работа над ошибками — развёртывание VPS (dev) + агент TR3000
 
-Дата: 2026-12-02. Охватывает перенос Hub на VPS `mos` (203.0.113.40),
-домены зоны `example.com`, перевод агента `cudy-tr3000` на VLESS+Reality
+Дата: 2026-12-02. Охватывает перенос Hub на VPS `dev` (203.0.113.40),
+домены зоны `example.com`, перевод агента `router-1` на VLESS+Reality
 и подготовку инсталлера для конечного пользователя.
 
 Формат каждой записи: симптом → причина → что сделано.
@@ -16,7 +16,7 @@ Reality требует прямой TLS-хендшейк (TLS passthrough): Clou
 перехватывает TLS, ломает Reality и мешает выпуску сертификатов Let's Encrypt.
 
 **Исправление.** Переведены в DNS-only (`proxied=false`):
-`mos-hub.example.com` (панель) и `mos-status.example.com`
+`hub.example.com` (панель) и `status.example.com`
 (Reality selfSNI + камуфляж). Правило: домены под Reality всегда серым облаком.
 
 ## 2. SSH: Host key verification failed
@@ -31,7 +31,7 @@ Reality требует прямой TLS-хендшейк (TLS passthrough): Clou
 При осознанной смене хоста — удалить устаревшую строку `known_hosts` и сверить
 отпечаток вручную.
 
-## 3. Агент держал устаревшие endpoint'ы (test-wrtbag / mos.example.com)
+## 3. Агент держал устаревшие endpoint'ы (router-2 / dev.example.com)
 
 **Симптом.** После пересоздания VPS xray на роутере не `running`,
 reverse-туннель не поднимается, heartbeat не доходит.
@@ -40,8 +40,8 @@ reverse-туннель не поднимается, heartbeat не доходи�
 `vless_uuid`/`ssh_vless_uuid`/`hub_token`, которые не совпадали с новой БД hub.
 
 **Исправление.** Переведено на новые значения (uci `owrtremote.main`):
-`vps_host` + `reality_server_name` → `mos-status.example.com`;
-`hub_url` + `public_url` → `https://mos-hub.example.com`; выданы свежие
+`vps_host` + `reality_server_name` → `status.example.com`;
+`hub_url` + `public_url` → `https://hub.example.com`; выданы свежие
 `vless_uuid`/`ssh_vless_uuid` из `hub.db` и `hub_token` из `agent.token`.
 Затем `owrt-remote render-client && /etc/init.d/owrt-remote restart`.
 
@@ -101,7 +101,7 @@ reverse-туннель не поднимается, heartbeat не доходи�
 ## 9. Устаревший шаблон /etc/config/owrtremote
 
 **Причина.** `files/etc/config/owrtremote` не содержал reality-ключей и имел
-`vps_port 8443` (у reality-агента дефолт 8445, у mos — 443).
+`vps_port 8443` (у reality-агента дефолт 8445, у dev — 443).
 
 **Исправление.** Инсталлер пишет конфиг явно через `uci set` (все ключи,
 включая `transport_security=reality`, `reality_*`, `vps_port=443`), а не
@@ -109,7 +109,7 @@ reverse-туннель не поднимается, heartbeat не доходи�
 
 ## Итог
 
-Все перечисленные ошибки закрыты. Роутер `cudy-tr3000` работает на
-`mos-hub.example.com` (Reality, entry 18080/19080), heartbeat свежий,
+Все перечисленные ошибки закрыты. Роутер `router-1` работает на
+`hub.example.com` (Reality, entry 18080/19080), heartbeat свежий,
 reverse-туннель ESTAB. Для конечного пользователя подготовлен `install-agent.sh`,
 который автоматизирует установку агента и исключает ошибки 3, 8 и 9.

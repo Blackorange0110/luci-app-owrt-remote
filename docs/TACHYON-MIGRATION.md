@@ -186,8 +186,8 @@ apk add sing-box podkop luci-app-podkop
 | my-router-nx62 | Netcore N60 Pro | выполнен 2026-11-30 | пилот, tachyon 1.8.9 + core 0.6.9 |
 | vit-new | Xiaomi Redmi AX6S | выполнен 2026-11-30 | overlay 87% → 39%, освобождено ~31 МБ |
 | my-router | Cudy WBR3000UAX v1 | выполнен 2026-11-30 | overlay 93% → 56%; без bank_direct; YT выше main |
-| paladin-router | Xiaomi AX3000T | выполнен 2026-11-30 | overlay 79% → 68%; zram-swap 116M; xray-cache 11M удалён |
-| r2d2 | Xiaomi AX3000T | выполнен 2026-11-30 | overlay 77% → 91%; zram-swap 116M; bank_direct → sec_bank bypass; YT выше main |
+| router-3 | Xiaomi AX3000T | выполнен 2026-11-30 | overlay 79% → 68%; zram-swap 116M; xray-cache 11M удалён |
+| router-4 | Xiaomi AX3000T | выполнен 2026-11-30 | overlay 77% → 91%; zram-swap 116M; bank_direct → sec_bank bypass; YT выше main |
 | br-router | Xiaomi AX6S | выполнен 2026-11-30 | overlay 88% → 40% (38.7M free) |
 | any-router | Xiaomi AX6S | выполнен 2026-11-30 | overlay 87% → 39% (39.0M free) |
 | feelgood-2-mesh-1 | Xiaomi AX6S | выполнен 2026-11-30 | overlay 88% → 50%; bank 46+гос-доменов |

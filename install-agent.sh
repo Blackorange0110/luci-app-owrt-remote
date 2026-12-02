@@ -15,7 +15,7 @@
 #                        По умолчанию = OWRT_ROUTER_ID.
 #
 #   Необязательные:
-#     OWRT_HUB_URL      — URL панели Hub. По умолчанию https://mos-hub.example.com
+#     OWRT_HUB_URL      — URL панели Hub. По умолчанию https://hub.example.com
 #     OWRT_INSTALL_BASE — базовый URL файлов агента. По умолчанию публичный raw-репозиторий.
 #     OWRT_CONFIG_URL   — прямой URL готового конфига (вывод /router/<id>/config),
 #                         если оператор размещает его отдельно от Hub.
@@ -38,7 +38,7 @@
 set -eu
 
 # ---- Параметры -------------------------------------------------------------
-OWRT_HUB_URL="${OWRT_HUB_URL:-https://mos-hub.example.com}"
+OWRT_HUB_URL="${OWRT_HUB_URL:-https://hub.example.com}"
 OWRT_INSTALL_BASE="${OWRT_INSTALL_BASE:-https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main}"
 
 OWRT_HUB_TOKEN="${OWRT_HUB_TOKEN:-}"

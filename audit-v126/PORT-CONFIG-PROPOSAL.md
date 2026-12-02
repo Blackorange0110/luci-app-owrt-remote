@@ -2,13 +2,13 @@
 
 Дата: 2026-12-01. Статус: предложение для реализации.
 Контекст: запрос пользователей панели (VPS, где уже стоят x-ui и Nginx Proxy Manager).
-Основано на наработках прод-инсталляции `hub.example.com` (orienta).
+Основано на наработках прод-инсталляции `hub.example.com` (vps-host).
 
 ---
 
 ## 0. Что уже построено в проде (наша наработка)
 
-На `hub.example.com` (VPS orienta `203.0.113.10`, Ubuntu 24.04.5) задача
+На `hub.example.com` (VPS vps-host `203.0.113.10`, Ubuntu 24.04.5) задача
 «развести несколько сервисов по своим портам и не пускать Hub наружу голым» уже
 решена вручную. Это готовый референс для установщика:
 
@@ -105,7 +105,7 @@ stream {
   `proxy_pass` жёстко пишет `127.0.0.1:8088` (в 3 местах + проверка `/health`).
 - Xray-порт и базы туннельных портов прописаны без единой точки входа.
 - Нет режима «у меня уже есть reverse proxy, nginx не ставь» и нет режима
-  «собери SNI-mux + Reality как на orienta».
+  «собери SNI-mux + Reality как на vps-host».
 
 ---
 
@@ -170,7 +170,7 @@ OWRT_REMOTE_XRAY_SERVICE=owrt-remote-xray
 
 # ---- TLS / reverse proxy ----
 # managed  = Hub ставит nginx+certbot, панель на 443 напрямую (как апстрим)
-# sni-mux  = прод-схема: nginx stream SNI-mux на 443 + Reality + камуфляж (orienta)
+# sni-mux  = прод-схема: nginx stream SNI-mux на 443 + Reality + камуфляж (vps-host)
 # external = nginx НЕ ставим, 80/443 НЕ трогаем; отдаём сниппет для NPM/caddy/traefik
 # none     = без TLS (LAN/тест); панель на HTTP, либо сам на OWRT_REMOTE_TLS_PORTS
 OWRT_REMOTE_TLS_MODE=managed
@@ -200,7 +200,7 @@ Let's Encrypt (webroot), при неудаче падает на самопод�
 
 ### 5.2 `sni-mux` (прод-наработка, новая как режим)
 
-Генерализует то, что уже собрано на orienta:
+Генерализует то, что уже собрано на vps-host:
 
 - nginx `stream` + `ssl_preread` на публичном `HTTPS_PORT` (443), маршрут по SNI:
   - `CAMO_DOMAIN` → `127.0.0.1:VLESS_PORT` (Xray Reality);
@@ -444,7 +444,7 @@ OWRT_REMOTE_DOMAIN=hub.example.com
 1. `hub.env` + `render_all()` + префлайт портов (база для всего).
 2. `OWRT_REMOTE_TLS_MODE=external` + сниппет (главная боль пользователей).
 3. `OWRT_REMOTE_XRAY_MODE=reuse` (сценарий x-ui).
-4. `OWRT_REMOTE_TLS_MODE=sni-mux` — перенос прод-конфигов orienta в шаблоны.
+4. `OWRT_REMOTE_TLS_MODE=sni-mux` — перенос прод-конфигов vps-host в шаблоны.
 5. `OWRT_REMOTE_TUNNEL_BASE` / `SSH_BASE` (кастомные порты туннелей).
 6. Интерактивный `owrt-remote configure` поверх генератора.
 

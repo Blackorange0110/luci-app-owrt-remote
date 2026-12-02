@@ -231,7 +231,7 @@ ssh root@<router> '
 | Пароль панели | `/var/lib/owrt-remote/hub-auth.json` (0600) |
 | hub_token, VLESS-UUID | `/etc/config/owrtremote` (роутер), `/var/lib/owrt-remote/hub.db` (VPS) |
 | Reality privateKey | env `OWRT_REMOTE_REALITY_PRIVATE_KEY` на VPS |
-| Cloudflare токен | `/root/.secrets/cloudflare.ini` на codex-lv |
+| Cloudflare токен | `/root/.secrets/cloudflare.ini` на vps-host |
 
 В `patches/` вместо ключей — плейсхолдеры `<REALITY_*>`; реальные значения берутся
 из env/KeePass и в коммит не попадают.

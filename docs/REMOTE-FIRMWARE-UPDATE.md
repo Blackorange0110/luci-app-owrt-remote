@@ -17,7 +17,7 @@
 Кастомные слои (агент OWRT, tachyon, xray) не обязаны
 пережить прошивку — это проверяется явно и восстанавливается по §7.
 
-Пилоты: `cudy-tr3000` (Cudy TR3000, OpenWrt 25.12.6) и `paladin-router`
+Пилоты: `router-1` (Cudy TR3000, OpenWrt 25.12.6) и `router-3`
 (Xiaomi AX3000T). Снимки — `deploy/tr3000-pilot/`,
 `deploy/paladin-router-pilot/`.
 
