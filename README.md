@@ -24,7 +24,7 @@
 |---|---|---|
 | Агент и панель роутера | `files/` | 25 путей подписанного инвентаря: `usr/sbin/owrt-remote`, `usr/lib/owrt-remote/*`, LuCI, rpcd ACL, `panel-version` |
 | Пакет OpenWrt | `package/luci-app-owrt-remote/` | Рецепт IPK/APK, зависимости, install/uninstall-хуки |
-| VPS Hub | `vps/` | `owrt-remote-hub.py`, установщики (`install-vps.sh`, `enable-https.sh`, `uninstall-vps.sh`), systemd-юниты, статика |
+| VPS Hub | `vps/` | `owrt-remote-hub.py`, установщик `install.sh` (+ совместимый вход `install-vps.sh`, `enable-https.sh`, `uninstall-vps.sh`), systemd-юниты, статика |
 | Android | `android/` | Приложение OWRT Hub и готовые APK в `android/apk/` |
 | Сборка и релиз | `scripts/` | Сборка пакетов, инвентарь и подпись манифеста, релизные и диагностические скрипты |
 | Тесты | `tests/` | Регрессия агента, Hub, пакетов, установки и CI |
@@ -39,7 +39,9 @@
 - `install.sh` — `RAW_URL` (установка агента на роутер);
 - `upgrade-agent.sh` — `REPO`/`RAW` (ручной переход v125 → v126-r10);
 - `files/usr/lib/owrt-remote/panel-update.sh` — `RAW` и `API` (самообновление панели по коммитам `main`);
-- `vps/install-vps.sh` — `RAW_BASE` (установка и обновление Hub, подсказка по HTTPS);
+- `vps/install.sh` — `RAW_BASE` (единственный установщик Hub: порты, режимы TLS, камуфляж);
+- `vps/install-vps.sh` — совместимый вход для уже опубликованных команд, только
+  передаёт управление `vps/install.sh` (своего кода установки не содержит);
 - `vps/owrt-remote-hub.py` — `RAW_REPO_BASE` (команды установки в UI) и `RELEASE_SOURCE` (самообновление Hub через `releases/latest/download`);
 - `vps/hub_release.py`, `vps/hub_legacy_bridge.py` — источник подписанных компонентов Hub;
 - `scripts/openwrt_package.py`, `scripts/bridge-update-diagnostics.py`, `package/luci-app-owrt-remote/Makefile` — URL пакета, `URL:` и метаданные IPK/APK;
@@ -62,11 +64,16 @@
 ### VPS: Hub, Xray, firewall и HTTPS одной командой
 
 ```sh
-curl -fsSL "https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main/vps/install-vps.sh?v=$(date +%s)" | sudo sh
+curl -fsSL "https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main/vps/install.sh?v=$(date +%s)" | sudo sh -s -- install
 ```
 
-Установщик спросит IP или домен VPS (Enter — взять найденный IP). В конце он печатает
-логин и сгенерированный пароль:
+Установщик один: `vps/install.sh`. Он спрашивает режим TLS
+(`managed` / `sni-mux` / `external` / `none`), домен или IP панели и порты, до
+записи конфигов проверяет занятость портов и складывает результат в единый
+`/etc/owrt-remote/hub.env`. Прежняя команда через `vps/install-vps.sh` продолжает
+работать: этот файл только передаёт управление `vps/install.sh`.
+
+В конце установщик печатает логин и сгенерированный пароль:
 
 ```text
 login:    admin
@@ -74,7 +81,7 @@ password: <случайный пароль из вывода установщи�
 ```
 
 Если HTTPS не включился автоматически, установщик печатает готовую команду
-`vps/enable-https.sh` для этого же репозитория.
+`/opt/owrt-remote/enable-https.sh <домен> [домен-камуфляжа]`.
 
 ### Роутер OpenWrt: агент и панель
 
