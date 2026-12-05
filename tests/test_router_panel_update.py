@@ -96,13 +96,13 @@ class RouterPanelUpdateTests(unittest.TestCase):
 download_clock() { date +%s; }
 remote_download() {
     case "$1" in
-        https://api.github.com/repos/kzolotarev95/luci-app-owrt-remote/commits/main)
+        https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/commits/main)
             printf '{"sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' >"$2" ;;
-        https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/router-update.manifest)
+        https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/router-update.manifest)
             cp "$FIXTURE_SOURCE/manifest" "$2" ;;
-        https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/router-update.manifest.sig)
+        https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/router-update.manifest.sig)
             cp "$FIXTURE_SOURCE/manifest.sig" "$2" ;;
-        https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/*)
+        https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/files/*)
             path=${1#*/files/}; cp "$FIXTURE_SOURCE/$path" "$2" ;;
         *) exit 90 ;;
     esac

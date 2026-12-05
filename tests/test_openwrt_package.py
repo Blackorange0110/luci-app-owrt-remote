@@ -49,7 +49,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(p.previous_published_package('126','10','24.10','.ipk'),('v125-r9',old))
 
     def test_reuse_requires_own_repository_and_every_successful_sdk_job(self):
-        repo={'full_name':'kzolotarev95/luci-app-owrt-remote'}
+        repo={'full_name':'Blackorange0110/luci-app-owrt-remote'}
         run={'repository':repo,'head_repository':repo,'path':'.github/workflows/openwrt-packages.yml','status':'completed','head_sha':'a'*40}
         builds=[{'version':'24.10.8','id':'x86_64'}]
         jobs=[{'name':'SDK 24.10.8 / x86_64','conclusion':'success'}]
@@ -168,7 +168,7 @@ class PackageTests(unittest.TestCase):
 
     def test_previous_package_uses_official_api_digest_without_checksum_asset(self):
         filename = 'luci-app-owrt-remote_122-r1_openwrt-25.12_noarch.apk'
-        url = 'https://github.com/kzolotarev95/luci-app-owrt-remote/releases/download/v122/' + filename
+        url = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v122/' + filename
         asset = {'name':filename,'browser_download_url':url,'digest':'sha256:'+'a'*64,'size':83000}
         data = p.json.dumps({'assets':[asset]}).encode()
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(data)):

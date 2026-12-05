@@ -11,7 +11,7 @@ execFileSync(process.env.TEST_PYTHON || 'python', ['tests/test_vps_resources.py'
 const pageHtml = fs.readFileSync(path.join(output, 'dashboard.html'), 'utf8');
 const state = {
   ok:true, checked:true, checking:false, error:'',
-  source:'https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/main',
+  source:'https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main',
   current_revision:'a'.repeat(64), current_version:'v125',
   remote_revision:'c'.repeat(64), remote_version:'v125',
   remote_notes:'Исправили обслуживание журналов.\nДобавили описание обновления.',

@@ -9,7 +9,7 @@ execFileSync(process.env.TEST_PYTHON || 'python', ['tests/test_vps_resources.py'
   {env:{...process.env,PYTHONIOENCODING:'utf-8'}});
 const pageHtml = fs.readFileSync(path.join(output, 'dashboard.html'), 'utf8');
 function state() {
-  return {ok:true,checked:true,checking:false,error:'',source:'https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/main',
+  return {ok:true,checked:true,checking:false,error:'',source:'https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main',
     current_revision:'a'.repeat(64),current_version:'v123',remote_revision:'b'.repeat(64),remote_version:'v123',
     remote_notes:'Исправили обслуживание журналов.\nДобавили понятное описание обновления.',
     source_older:false,available:true,job:{},csrf:'test-csrf'};

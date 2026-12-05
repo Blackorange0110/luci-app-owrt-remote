@@ -121,9 +121,20 @@ class UpdateTests(unittest.TestCase):
         (self.directory / 'release.json').write_bytes(encoded)
         (self.directory / 'release.sig').write_bytes(self.signing_key.sign(encoded))
 
+    def test_default_sources_are_the_standalone_repository(self):
+        # The Hub must never fall back to the upstream account: install
+        # snippets and the signed release channel are served from the
+        # standalone repository that publishes this branch.
+        self.assertEqual(hub.RAW_REPO_BASE,
+                         'https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main')
+        self.assertEqual(self.manager.source,
+                         'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/latest/download')
+        self.assertNotIn('kzolotarev95', hub.RAW_REPO_BASE + self.manager.source)
+        self.assertNotIn('kzolotarev95', (ROOT / 'files/usr/lib/owrt-remote/panel-update.sh').read_text(encoding='utf-8'))
+
     def test_check_uses_own_repository_even_when_version_is_unchanged(self):
-        for source in ('https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/main',
-                       'https://gitverse.ru/api/repos/kzolotarev95/luci-app-owrt-remote/raw/branch/main'):
+        for source in ('https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main',
+                       'https://gitverse.ru/api/repos/Blackorange0110/luci-app-owrt-remote/raw/branch/main'):
             self.manager.source = source
             with mock.patch.object(hub.urllib.request, 'urlopen', return_value=self.response()) as fetch:
                 self.manager._check()
@@ -423,7 +434,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual(self.target.read_bytes(), SOURCE)
 
     def test_unpublished_signed_metadata_is_a_notice_without_a_candidate_or_unsigned_fallback(self):
-        url='https://github.com/kzolotarev95/luci-app-owrt-remote/releases/latest/download/hub-release.json'
+        url='https://github.com/Blackorange0110/luci-app-owrt-remote/releases/latest/download/hub-release.json'
         error=urllib.error.HTTPError(url,404,'Not Found',{},None)
         with mock.patch.object(hub.HubUpdateManager,'fetch_candidate',side_effect=error):
             self.manager._check()
@@ -436,7 +447,7 @@ class UpdateTests(unittest.TestCase):
 
     def test_missing_signed_component_is_a_real_error_and_does_not_offer_an_incomplete_release(self):
         for name in ('hub_fleet_driver.py','hub-release.sig'):
-            url='https://github.com/kzolotarev95/luci-app-owrt-remote/releases/download/v126/'+name
+            url='https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v126/'+name
             with mock.patch.object(hub.HubUpdateManager,'fetch_candidate',side_effect=urllib.error.HTTPError(url,404,'Not Found',{},None)):
                 self.manager._check()
             self.assertIn('404',self.manager.snapshot()['error']);self.assertFalse(self.manager.snapshot()['available'])
