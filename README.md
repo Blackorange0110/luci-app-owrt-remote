@@ -1,6 +1,6 @@
-# luci-app-owrt-remote — самостоятельная линия Blackorange0110 (v130)
+# luci-app-owrt-remote — самостоятельная линия Blackorange0110 (v201)
 
-Ветка `codex/v130-independent`. Здесь лежит линия **OWRT Hub v130**, перенесённая из
+Ветка `codex/v130-independent`. Здесь лежит линия **OWRT Hub v201**, перенесённая из
 принятой работы PR #50. Репозиторий больше не зависит от апстрима
 [kzolotarev95/luci-app-owrt-remote](https://github.com/kzolotarev95/luci-app-owrt-remote):
 установка, самообновление панели, релизы и пакеты читают файлы из
@@ -8,9 +8,9 @@
 
 | Параметр | Значение |
 |---|---|
-| Версия панели | **v130** (`vps/owrt-remote-hub.py`, `appBannerVersion`) |
-| Ревизия пакета роутера | `130 2` (`files/usr/share/owrt-remote/panel-version`) |
-| Пакет OpenWrt | `PKG_VERSION:=130`, `PKG_RELEASE:=2` (`package/luci-app-owrt-remote/Makefile`) |
+| Версия панели | **v201** (`vps/owrt-remote-hub.py`, `appBannerVersion`) |
+| Ревизия пакета роутера | `201 2` (`files/usr/share/owrt-remote/panel-version`) |
+| Пакет OpenWrt | `PKG_VERSION:=201`, `PKG_RELEASE:=2` (`package/luci-app-owrt-remote/Makefile`) |
 | Android | `0.3.15-v126` (`android/app/build.gradle`) |
 | Лицензия | MIT, авторство апстрима сохранено — [LICENSE](LICENSE) |
 
@@ -93,7 +93,7 @@ owrt-remote status
 
 Приложение для Android 8.0+: `android/apk/OWRT-Hub-Android-0.3.15-v126.apk`
 (контрольные суммы — `android/apk/SHA256SUMS`). Пакет
-`luci-app-owrt-remote_130-r2_openwrt-25.12_noarch.apk` — для роутера, не для телефона.
+`luci-app-owrt-remote_201-r2_openwrt-25.12_noarch.apk` — для роутера, не для телефона.
 
 ## Обновления и подпись
 
