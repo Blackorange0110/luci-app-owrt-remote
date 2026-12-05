@@ -30,7 +30,8 @@
 | Тесты | `tests/` | Регрессия агента, Hub, пакетов, установки и CI |
 | Документация | `docs/` | Установка, релизы, обновления, диагностика (часть файлов описывает исторические релизы апстрима) |
 | Инвентарь обновления | `router-update.manifest`, `router-update.manifest.sig` | Подписанный список файлов и режимов для обновления панели роутера |
-| Установка/удаление | `install.sh`, `uninstall.sh`, `upgrade-agent.sh` | Установка агента, удаление, ручной переход v125 → v126-r10 |
+| Камуфляж | `camouflage/` | Статический сайт-прикрытие для `TLS_MODE=sni-mux`, разворачивается установщиком VPS |
+| Установка/удаление | `install.sh`, `install-agent.sh`, `uninstall.sh`, `upgrade-agent.sh` | Установка агента, установка по токену Hub, удаление, ручной переход v125 → v126-r10 |
 
 ## Независимость от апстрима
 
@@ -123,6 +124,7 @@ owrt-remote status
 - [docs/OPENWRT_PACKAGES.md](docs/OPENWRT_PACKAGES.md) — пакеты OpenWrt и релизы;
 - [docs/V130-HUB-REALITY.md](docs/V130-HUB-REALITY.md) — Reality/TLS-транспорт;
 - [docs/V125-MIGRATION.md](docs/V125-MIGRATION.md) — переход с v125 (исторический маршрут);
+- [docs/FIRMWARE-NOT-IN-RELEASE.md](docs/FIRMWARE-NOT-IN-RELEASE.md) — почему прошивочного прототипа нет в релизе;
 - [docs/OWRT-USER-UPGRADE-GUIDE.ru.md](docs/OWRT-USER-UPGRADE-GUIDE.ru.md) — руководство пользователя;
 - [UPSTREAM-README.md](UPSTREAM-README.md) — апстримный README со старыми ссылками.
 

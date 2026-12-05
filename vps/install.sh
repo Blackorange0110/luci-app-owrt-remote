@@ -532,13 +532,13 @@ install_camouflage_site() {
 	root="/var/www/owrt-remote-status"
 	$SUDO mkdir -p "$root"
 	cache_bust="$(date +%s)"
-	for asset in index.html robots.txt sitemap.xml 404.html favicon.svg; do
+	for asset in index.html history.html robots.txt sitemap.xml 404.html favicon.svg favicon.ico; do
 		if ! $SUDO wget -q -O "$root/$asset" "$RAW_BASE/camouflage/$asset?v=$cache_bust"; then
 			warn "камуфляж: не удалось загрузить camouflage/$asset"
 		fi
 	done
 	[ -s "$root/index.html" ] || die "камуфляж: не удалось развернуть camouflage/index.html"
-	$SUDO chmod 644 "$root/index.html" "$root/robots.txt" "$root/sitemap.xml" "$root/404.html" 2>/dev/null || true
+	$SUDO chmod 644 "$root/index.html" "$root/history.html" "$root/robots.txt" "$root/sitemap.xml" "$root/404.html" 2>/dev/null || true
 	info "Камуфляжный сайт развёрнут: $root"
 }
 
