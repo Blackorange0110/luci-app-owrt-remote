@@ -31,14 +31,14 @@
 | Документация | `docs/` | Установка, релизы, обновления, диагностика (часть файлов описывает исторические релизы апстрима) |
 | Инвентарь обновления | `router-update.manifest`, `router-update.manifest.sig` | Подписанный список файлов и режимов для обновления панели роутера |
 | Камуфляж | `camouflage/` | Статический сайт-прикрытие для `TLS_MODE=sni-mux`, разворачивается установщиком VPS |
-| Установка/удаление | `install.sh`, `install-agent.sh`, `uninstall.sh`, `upgrade-agent.sh` | Установка агента, установка по токену Hub, удаление, ручной переход v125 → v126-r10 |
+| Установка/удаление | `install.sh`, `install-agent.sh`, `uninstall.sh`, `upgrade-agent.sh` | Установка агента, установка по токену Hub, удаление; `upgrade-agent.sh` теперь только объясняет разовую миграцию с v125 и отказывается работать |
 
 ## Независимость от апстрима
 
 Рабочие (runtime) источники, которые читают файлы из этого репозитория:
 
 - `install.sh` — `RAW_URL` (установка агента на роутер);
-- `upgrade-agent.sh` — `REPO`/`RAW` (ручной переход v125 → v126-r10);
+- `install-agent.sh` — `OWRT_INSTALL_BASE` (установка агента по токену панели);
 - `files/usr/lib/owrt-remote/panel-update.sh` — `RAW` и `API` (самообновление панели по коммитам `main`);
 - `vps/install.sh` — `RAW_BASE` (единственный установщик Hub: порты, режимы TLS, камуфляж);
 - `vps/install-vps.sh` — совместимый вход для уже опубликованных команд, только
@@ -53,7 +53,10 @@
 его истории:
 
 - `scripts/run-fleet-ci.py` — закреплённый коммит с опубликованными v125-фикстурами (скачивание сверяется с SHA-256);
-- `upgrade-agent.sh` — закреплённый коммит v126-r10: в этом репозитории такого подписанного дерева ещё нет, скрипт отказывается работать с непроверенным деревом и допускает зеркало через `OWRT_MIGRATE_RAW`;
+- `docs/LEGACY-125-MIGRATION.md` — разовая миграция `125 1/2/3` скриптом апстрима
+  (`kzolotarev95/…@b8a35d9`, `upgrade-agent.sh`, SHA-256 в документе): локально
+  подписанное дерево не поставляется, `upgrade-agent.sh` в этой ветке только
+  отказывается и объясняет маршрут, без сетевых запросов;
 - `LICENSE`, `PKG_MAINTAINER`, `Maintainer:` в метаданных пакета — атрибуция автора кода, а не источник загрузки;
 - `UPSTREAM-README.md` и часть `docs/` — исторические релизные ссылки апстрима.
 
@@ -124,6 +127,8 @@ owrt-remote status
 - [docs/OPENWRT_PACKAGES.md](docs/OPENWRT_PACKAGES.md) — пакеты OpenWrt и релизы;
 - [docs/V130-HUB-REALITY.md](docs/V130-HUB-REALITY.md) — Reality/TLS-транспорт;
 - [docs/V125-MIGRATION.md](docs/V125-MIGRATION.md) — переход с v125 (исторический маршрут);
+- [docs/LEGACY-125-MIGRATION.md](docs/LEGACY-125-MIGRATION.md) — разовая миграция `125 1/2/3` и переход на апдейтер этой линии;
+- [docs/RELEASE-v201-r2.md](docs/RELEASE-v201-r2.md) — релизная форма линии 201-2;
 - [docs/FIRMWARE-NOT-IN-RELEASE.md](docs/FIRMWARE-NOT-IN-RELEASE.md) — почему прошивочного прототипа нет в релизе;
 - [docs/OWRT-USER-UPGRADE-GUIDE.ru.md](docs/OWRT-USER-UPGRADE-GUIDE.ru.md) — руководство пользователя;
 - [UPSTREAM-README.md](UPSTREAM-README.md) — апстримный README со старыми ссылками.
