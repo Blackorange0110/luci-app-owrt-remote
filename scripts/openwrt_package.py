@@ -77,8 +77,8 @@ def release_tag():
 
 def release_asset(tag, filename):
     """Resolve the official prior package even if its SHA256SUMS was removed."""
-    repository = 'https://github.com/kzolotarev95/luci-app-owrt-remote'
-    api = 'https://api.github.com/repos/kzolotarev95/luci-app-owrt-remote/releases/tags/'
+    repository = 'https://github.com/Blackorange0110/luci-app-owrt-remote'
+    api = 'https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/releases/tags/'
     if not re.fullmatch(r'v[0-9]+(?:-r[0-9]+)?', tag) or not re.fullmatch(r'[A-Za-z0-9_.+-]+', filename):
         raise ValueError('invalid previous release identifier')
     headers = {'User-Agent': 'OpenWrt-Remote-package-builder', 'Accept': 'application/vnd.github+json'}
@@ -108,7 +108,7 @@ def previous_published_package(version, revision, series, extension):
     if os.environ.get('GITHUB_TOKEN'):headers['Authorization']='Bearer '+os.environ['GITHUB_TOKEN']
     candidates=[]
     for page in range(1,6):
-        url='https://api.github.com/repos/kzolotarev95/luci-app-owrt-remote/releases?per_page=100&page='+str(page)
+        url='https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/releases?per_page=100&page='+str(page)
         with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=45) as response:
             data=response.read(4194305)
         if len(data)>4194304:raise ValueError('oversized Release metadata')
@@ -130,7 +130,7 @@ def previous_published_package(version, revision, series, extension):
 
 def verify_build_run(run, jobs, builds):
     """Reuse only this repository's completed, successful SDK matrix."""
-    repository='kzolotarev95/luci-app-owrt-remote'
+    repository='Blackorange0110/luci-app-owrt-remote'
     if (run.get('repository',{}).get('full_name')!=repository
             or run.get('head_repository',{}).get('full_name')!=repository
             or run.get('path')!='.github/workflows/openwrt-packages.yml'
@@ -362,7 +362,7 @@ def pack_ipk(output, revision=None):
     files = payload()
     control = (f"Package: {PACKAGE}\nVersion: {version}-{revision}\nArchitecture: all\n"
                f"Depends: {', '.join(dependencies())}\nSection: luci\nLicense: MIT\n"
-               "Maintainer: kzolotarev95\nURL: https://github.com/kzolotarev95/luci-app-owrt-remote\n"
+               "Maintainer: kzolotarev95\nURL: https://github.com/Blackorange0110/luci-app-owrt-remote\n"
                f"Installed-Size: {sum(len(data) for data, _ in files.values())}\n"
                "Description: OWRT Hub router agent and LuCI panel\n")
     metadata = {"control": (control.encode(), 0o644), "conffiles": (b"/etc/config/owrtremote\n", 0o644)}
@@ -396,7 +396,7 @@ def prepare_apk(folder, revision=None):
             "--info", f"version:{version}-r{revision or release}", "--info", "arch:noarch",
             "--info", "description:OWRT Hub router agent and LuCI panel",
             "--info", "license:MIT", "--info", "depends:" + " ".join(dependencies()),
-            "--info", "url:https://github.com/kzolotarev95/luci-app-owrt-remote",
+            "--info", "url:https://github.com/Blackorange0110/luci-app-owrt-remote",
             "--files", "package/root", "--output", PACKAGE + ".apk"]
     for name, script in scripts.items():
         (folder / name).write_text(script, newline="\n")

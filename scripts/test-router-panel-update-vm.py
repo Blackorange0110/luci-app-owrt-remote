@@ -52,16 +52,16 @@ def main():
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
-            if self.path == '/repos/kzolotarev95/luci-app-owrt-remote/commits/main':
+            if self.path == '/repos/Blackorange0110/luci-app-owrt-remote/commits/main':
                 time.sleep(mode['delay'])
                 if mode['api_fail']:
                     self.send_error(503); return
                 data = json.dumps({'sha': fixture.COMMIT}).encode()
-            elif self.path == '/kzolotarev95/luci-app-owrt-remote/' + fixture.COMMIT + '/router-update.manifest':
+            elif self.path == '/Blackorange0110/luci-app-owrt-remote/' + fixture.COMMIT + '/router-update.manifest':
                 data = (case.source / 'manifest').read_bytes()
-            elif self.path == '/kzolotarev95/luci-app-owrt-remote/' + fixture.COMMIT + '/router-update.manifest.sig':
+            elif self.path == '/Blackorange0110/luci-app-owrt-remote/' + fixture.COMMIT + '/router-update.manifest.sig':
                 data = (case.source / 'manifest.sig').read_bytes()
-            elif self.path.startswith('/kzolotarev95/luci-app-owrt-remote/' + fixture.COMMIT + '/files/'):
+            elif self.path.startswith('/Blackorange0110/luci-app-owrt-remote/' + fixture.COMMIT + '/files/'):
                 name = self.path.split('/files/', 1)[1]
                 if name not in fixture.manifest.FILES:
                     self.send_error(404); return

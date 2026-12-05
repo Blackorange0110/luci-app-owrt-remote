@@ -36,10 +36,22 @@ MCowBQYDK2VwAyEAMrBj2CihCoPqFMEHoxmLDXUdvKkhwW2hB4lJN/hyhF0=
 # ---------------------------------------------------------------------------
 # Pinned release commit. NEVER point this at a moving branch: the signature and
 # the file hashes are only meaningful for one fixed tree.
+#
+# This is the one-time v125 -> v126-r10 migration, so it must read one fixed,
+# signed tree. The standalone repository is the only download source for this
+# build: no runtime path falls back to the upstream account.
+# KNOWN LIMITATION: the commit pinned below shipped in the upstream history and
+# is not reachable in Blackorange0110/luci-app-owrt-remote yet, so this manual
+# migration fails closed until that signed v126-r10 tree is mirrored into the
+# standalone repository (or a newer signed inventory is pinned here). An
+# unverified tree is never accepted: the manifest must verify against the
+# release key embedded above and every file must match the SHA-256 recorded in
+# that signed manifest. OWRT_MIGRATE_RAW overrides the source for an
+# operator-provided mirror of the same signed tree.
 # ---------------------------------------------------------------------------
 PIN='43bf34af2901addce2a16023fa83287f55d160e5'
-REPO='kzolotarev95/luci-app-owrt-remote'
-RAW="https://raw.githubusercontent.com/$REPO/$PIN"
+REPO='Blackorange0110/luci-app-owrt-remote'
+RAW="${OWRT_MIGRATE_RAW:-https://raw.githubusercontent.com/$REPO/$PIN}"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/owrt-v125-migrate.XXXXXX")"
 BACKUP="$ROOT/etc/owrt-remote/v125-migration-backup"

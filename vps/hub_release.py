@@ -12,7 +12,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 
-RELEASE_SOURCE = 'https://github.com/kzolotarev95/luci-app-owrt-remote/releases/latest/download'
+RELEASE_SOURCE = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/latest/download'
 FILES = {'owrt-remote-hub.py': 4194304, 'mobile_api.py': 131072, 'log-maintenance.py': 131072}
 FILES.update({'router-models.json': 4194304, 'hub_import.py': 32768})
 FILES.update({'hub_fleet_migration.py': 131072, 'hub_fleet_api.py': 65536, 'hub_fleet_driver.py': 131072})

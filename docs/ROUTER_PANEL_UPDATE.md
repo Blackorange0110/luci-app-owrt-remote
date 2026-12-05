@@ -13,7 +13,7 @@ GitHub не заменяет более новую локальную сборк
 
 ## Как устроено обновление
 
-- Источник: только `kzolotarev95/luci-app-owrt-remote` на GitHub.
+- Источник: только `Blackorange0110/luci-app-owrt-remote` на GitHub.
 - Commit `main` разрешается через GitHub API. Манифест и все файлы загружаются
   из этого неизменяемого commit, с обычной проверкой HTTPS-сертификатов.
 - `router-update.manifest` содержит версию, ревизию и SHA256 фиксированного

@@ -125,7 +125,7 @@ def main():
         result['running_matches_installed']=health.get('revision')==digest(source)
         result['panel_update_health']=health.get('ok') is True
     except (OSError,ValueError):result['panel_update_health']=False
-    url='https://github.com/kzolotarev95/luci-app-owrt-remote/releases/latest/download/hub-release.json'
+    url='https://github.com/Blackorange0110/luci-app-owrt-remote/releases/latest/download/hub-release.json'
     try:
         with urllib.request.urlopen(url,timeout=15) as reply:release=json.loads(reply.read(16385))
         result['release_metadata_http']=200

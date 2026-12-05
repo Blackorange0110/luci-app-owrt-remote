@@ -15,7 +15,7 @@ define Package/luci-app-owrt-remote
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
   TITLE:=OWRT Hub router agent
-  URL:=https://github.com/kzolotarev95/luci-app-owrt-remote
+  URL:=https://github.com/Blackorange0110/luci-app-owrt-remote
   DEPENDS:=+luci-base +rpcd-mod-file +uhttpd +jsonfilter +curl +ca-bundle +openssl-util +flock +coreutils-timeout +etherwake +coreutils-stat +coreutils-base64 +coreutils-sha256sum +coreutils-head +coreutils-readlink +coreutils-mktemp
 endef
 

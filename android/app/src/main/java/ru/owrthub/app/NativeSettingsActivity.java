@@ -1381,7 +1381,7 @@ public final class NativeSettingsActivity extends Activity {
     action(
         "Исходный код на GitHub",
         NativeUi.Style.SECONDARY,
-        () -> external("https://github.com/kzolotarev95/luci-app-owrt-remote"));
+        () -> external("https://github.com/Blackorange0110/luci-app-owrt-remote"));
   }
 
   private void renderDonate() {

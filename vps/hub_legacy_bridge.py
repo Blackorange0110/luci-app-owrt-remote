@@ -32,8 +32,8 @@ PUBLIC_KEY = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMrBj2CihCoPqFMEHoxmLDX
 HELPERS = {'hub_release.py': '69d7d18cadd6d6961f2bf65e896be8ba3c1e373bc27f2135ddcc0e1067848dc5', 'hub_extensions.py': '8261f4ededf6701e64a013137b3c3e20d5d2fe9f58d8f7645034f2e0ddc85bac', 'hub_fleet_entry.py': '2c820813b4e27342e3ae33bcef7c54f3649e8a35041ff6daf80db3ce1c58a27e', 'owrt-remote-run.sh': '053bbaa95e624b662fec49d1ceebc6042122f2f6a49ea20ca88070c2da1116c7', 'owrt-remote-fleet.service': '61395f6481e8e2ecdb0c1ce796708e9388b2a8ba460d56f57338b64ad38ff3e9'}
 # END GENERATED BRIDGE TRUST
 
-SOURCE='https://github.com/kzolotarev95/luci-app-owrt-remote/releases/latest/download/'
-RAW='https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/'
+SOURCE='https://github.com/Blackorange0110/luci-app-owrt-remote/releases/latest/download/'
+RAW='https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/'
 FILES={'owrt-remote-hub.py':4194304,'mobile_api.py':131072,'log-maintenance.py':131072,
        'router-models.json':4194304,'hub_import.py':32768,'hub_fleet_migration.py':131072,
        'hub_fleet_api.py':65536,'hub_fleet_driver.py':131072,'hub_fleet_bootstrap.py':131072}

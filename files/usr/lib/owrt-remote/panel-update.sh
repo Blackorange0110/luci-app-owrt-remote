@@ -7,8 +7,8 @@ STATE="$ROOT/tmp/owrt-remote-panel-update"
 BACKUP="$ROOT/etc/owrt-remote/panel-update-backup"
 SERVICE="$ROOT/etc/init.d/owrt-remote"
 SELF="$ROOT/usr/lib/owrt-remote/panel-update.sh"
-RAW='https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote'
-API='https://api.github.com/repos/kzolotarev95/luci-app-owrt-remote/commits/main'
+RAW='https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote'
+API='https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/commits/main'
 paths='usr/sbin/owrt-remote
 usr/lib/owrt-remote/wan.sh
 usr/lib/owrt-remote/control.sh
