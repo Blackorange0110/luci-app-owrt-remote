@@ -7,21 +7,26 @@ STATE="$ROOT/tmp/owrt-remote-panel-update"
 BACKUP="$ROOT/etc/owrt-remote/panel-update-backup"
 SERVICE="$ROOT/etc/init.d/owrt-remote"
 SELF="$ROOT/usr/lib/owrt-remote/panel-update.sh"
-RAW='https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote'
-API='https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/commits/main'
+RAW='https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote'
+API='https://api.github.com/repos/kzolotarev95/luci-app-owrt-remote/commits/main'
 paths='usr/sbin/owrt-remote
 usr/lib/owrt-remote/wan.sh
 usr/lib/owrt-remote/control.sh
-usr/lib/owrt-remote/tachyon.sh
-usr/lib/owrt-remote/retire-logs.sh
+usr/lib/owrt-remote/apply-config.sh
+usr/lib/owrt-remote/migration.sh
+usr/lib/owrt-remote/bootstrap.sh
 usr/lib/owrt-remote/verify-xray.sh
-usr/lib/owrt-remote/panel-update.sh
-usr/lib/owrt-remote/panel-download.sh
-etc/init.d/owrt-remote
-etc/hotplug.d/iface/99-owrt-remote
+usr/lib/owrt-remote/upgrade.sh
 etc/owrt-remote/xray-trusted-catalog
 etc/owrt-remote/xray-trusted-catalog.sig
 etc/owrt-remote/xray-update-public-key.pem
+usr/lib/owrt-remote/tachyon.sh
+usr/lib/owrt-remote/retire-logs.sh
+usr/lib/owrt-remote/panel-update.sh
+usr/lib/owrt-remote/panel-download.sh
+etc/init.d/owrt-remote
+etc/init.d/owrt-remote-migration
+etc/hotplug.d/iface/99-owrt-remote
 www/cgi-bin/owrt-remote
 www/luci-static/resources/owrt_remote_effects.js
 www/luci-static/resources/owrt_remote_update.js
@@ -56,7 +61,7 @@ fetch() {
     }
 }
 mode_for() {
-    case "$1" in usr/sbin/owrt-remote|etc/init.d/owrt-remote|etc/hotplug.d/iface/99-owrt-remote|www/cgi-bin/owrt-remote) printf 0755 ;; *) printf 0644 ;; esac
+    case "$1" in usr/sbin/owrt-remote|etc/init.d/owrt-remote|etc/init.d/owrt-remote-migration|etc/hotplug.d/iface/99-owrt-remote|www/cgi-bin/owrt-remote) printf 0755 ;; *) printf 0644 ;; esac
 }
 validate_manifest() {
     local digest mode path extra count=0 seen='|'
@@ -186,6 +191,11 @@ worker() {
     [ "${#revision}" = 40 ] || { error='GitHub вернул некорректный идентификатор сборки.'; return 1; }
     case "$revision" in *[!0-9a-f]*) error='Недопустимый идентификатор сборки.'; return 1 ;; esac
     fetch "$RAW/$revision/router-update.manifest" "$work/manifest"
+    fetch "$RAW/$revision/router-update.manifest.sig" "$work/manifest.sig"
+    error='Подпись обновления роутера не подтверждена. Рабочие файлы сохранены.'
+    command -v openssl >/dev/null 2>&1 || { error='Нужен openssl-util для проверки подписи обновления.'; return 1; }
+    openssl pkeyutl -verify -pubin -inkey "$ROOT/etc/owrt-remote/panel-update-public-key.pem" -rawin \
+        -in "$work/manifest" -sigfile "$work/manifest.sig" >/dev/null 2>&1 || return 1
     error='Источник обновления содержит неподдерживаемый или повреждённый манифест.'
     validate_manifest
     if [ "$remote_v" -lt "$installed_v" ] || { [ "$remote_v" -eq "$installed_v" ] && [ "$remote_r" -lt "$installed_r" ]; }; then

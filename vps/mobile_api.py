@@ -369,11 +369,10 @@ def _router_defaults(handler, hub):
             while 'node-' + str(number) in ids:
                 number += 1
             router_id = 'node-' + str(number)
-        port = getattr(hub, 'TUNNEL_BASE', 18080)
-        offset = getattr(hub, 'TUNNEL_SSH_OFFSET', 1000)
-        while port in used or port + offset in used:
+        port = 18080
+        while port in used or port + 1000 in used:
             port += 10
-        if port + offset > 65535:
+        if port + 1000 > 65535:
             _error(handler, 409, 'ports_exhausted', 'No free router ports available')
             return
         visible = handler.visible_routers(conn, profile)
@@ -386,7 +385,7 @@ def _router_defaults(handler, hub):
     handler.send_json(200, {'ok': True, 'defaults': {
         'id': router_id, 'name': 'Главный роутер' if router_id == 'main' else 'Роутер ' + router_id,
         'role': 'main' if router_id == 'main' else 'node', 'entry_port': port,
-        'ssh_entry_port': port + offset, 'vps_host': host, 'group_id': '',
+        'ssh_entry_port': port + 1000, 'vps_host': host, 'group_id': '',
         'public_url': handler.request_origin(),
     }, 'groups': groups})
 

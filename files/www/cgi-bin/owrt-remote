@@ -3,9 +3,12 @@
 KEY_FILE="${KEY_FILE:-/etc/owrt-remote/web.key}"
 AGENT="${AGENT:-/usr/sbin/owrt-remote}"
 PANEL_UPDATER="${PANEL_UPDATER:-/usr/lib/owrt-remote/panel-update.sh}"
-OWRT_REMOTE_UI_VERSION="2026-11-27-v125-panel-update-post"
+CONFIG_APPLIER="${CONFIG_APPLIER:-/usr/lib/owrt-remote/apply-config.sh}"
+OWRT_REMOTE_UI_VERSION="2026-12-03-v130-wan-check"
 OWRT_REMOTE_UPDATE_ASSET_VERSION="686cdb1d1fcf4979"
-PARAMS_FILE="${TMPDIR:-/tmp}/owrt-remote-cgi.$$"
+umask 077
+CGI_TEMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/owrt-remote-cgi.XXXXXX")" || exit 1
+PARAMS_FILE="$CGI_TEMP_DIR/params"
 RESULT_TITLE=""
 RESULT_BODY=""
 RESULT_KIND="info"
@@ -14,7 +17,7 @@ XRAY_SETTINGS_DRAFT=""
 PANEL_UPDATE_POST_TOKEN=""
 
 cleanup() {
-	rm -f "$PARAMS_FILE"
+	rm -rf "$CGI_TEMP_DIR"
 }
 
 trap cleanup EXIT INT TERM
@@ -184,6 +187,8 @@ save_config() {
 	for field in router_id router_name role hub_url hub_token heartbeat_interval xray_bin xray_config vps_host vps_port vless_uuid vless_encryption vless_flow reverse_tag ssh_vless_uuid ssh_reverse_tag admin_host admin_port ssh_host ssh_port public_url; do
 		uci_set "$field" "$(param "$field")"
 	done
+	# Transport is changed only by a validated Hub export, never reset by a form
+	# that predates the TLS fields.
 	if has_param vps_host_auto; then uci_set vps_host_mode auto; else uci_set vps_host_mode manual; fi
 	if has_param wan_direct; then uci_set wan_direct 1; else uci_set wan_direct 0; fi
 	uci_set wan_interface "$wan_interfaces"
@@ -253,9 +258,9 @@ apply_xray_settings() {
 	# BusyBox ash treats the trailing CR as part of keywords such as then/fi.
 	XRAY_SETTINGS_DRAFT="$(param xray_settings_script | tr -d '\r')"
 	script="$(printf '%s\n' "$XRAY_SETTINGS_DRAFT" | normalize_xray_settings)"
-	output="${TMPDIR:-/tmp}/owrt-remote-apply.$$"
-	script_file="${TMPDIR:-/tmp}/owrt-remote-apply-script.$$"
-	trace="${TMPDIR:-/tmp}/owrt-remote-apply-trace.$$"
+	output="$CGI_TEMP_DIR/output"
+	script_file="$CGI_TEMP_DIR/import"
+	trace="$CGI_TEMP_DIR/trace"
 	rc=0
 	SHOW_XRAY_SETTINGS="1"
 
@@ -272,7 +277,7 @@ apply_xray_settings() {
 	chmod 600 "$script_file" 2>/dev/null || true
 
 	# Check the complete script before any UCI command can change the router.
-	if sh -n "$script_file" >"$output" 2>&1; then
+	if sh "$CONFIG_APPLIER" --check "$script_file" >"$output" 2>&1; then
 		:
 	else
 		rc=$?
@@ -286,7 +291,7 @@ rc=$rc" "bad"
 	: >"$trace"
 	chmod 600 "$trace" 2>/dev/null || true
 	export OWRT_REMOTE_APPLY_TRACE="$trace"
-	if sh -e "$script_file" >"$output" 2>&1; then
+	if sh "$CONFIG_APPLIER" "$script_file" >"$output" 2>&1; then
 		XRAY_SETTINGS_DRAFT=""
 		set_result "Xray настройки применены" "$(cat "$output")" "ok"
 	else
@@ -473,7 +478,7 @@ render_donate_page() {
 <!-- END SHARED HUB BRAND ICONS -->
 <meta name="referrer" content="no-referrer">
 <meta name="owrt-remote-ui-version" content="$OWRT_REMOTE_UI_VERSION">
-<title>Поддержать разработку — OWRT Hub v125</title>
+<title>Поддержать разработку — OWRT Hub v130</title>
 <script>
 try {
   const design = localStorage.getItem('owrtRemote:hubDesign');
@@ -599,7 +604,7 @@ render_page() {
 <meta name="apple-mobile-web-app-title" content="OWRT Hub">
 <!-- END SHARED HUB BRAND ICONS -->
 <meta name="owrt-remote-ui-version" content="$OWRT_REMOTE_UI_VERSION">
-<title>OWRT Hub v125</title>
+<title>OWRT Hub v130</title>
 <script>
 try {
   const design = localStorage.getItem('owrtRemote:hubDesign');
@@ -825,7 +830,7 @@ html[data-hub-design="lite"] .routerShell .routerFlow{display:none}
 <canvas class="seasonalFx" id="seasonalFx" aria-hidden="true" hidden></canvas>
 <button class="routerSidebarBackdrop" id="routerSidebarBackdrop" type="button" aria-label="Закрыть меню" hidden></button>
 <aside class="routerSidebar" id="routerSidebar" aria-label="Главное меню роутера" tabindex="-1">
-  <a class="routerBrand" href="?key=$(h "$key")"><span class="routerBrandMark" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8 14l4-9v6h4l-4 8v-5z"/></svg></span><strong>OWRT Hub <b>v125</b></strong></a>
+  <a class="routerBrand" href="?key=$(h "$key")"><span class="routerBrandMark" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M8 14l4-9v6h4l-4 8v-5z"/></svg></span><strong>OWRT Hub <b>v130</b></strong></a>
   <button class="routerSidebarClose" id="routerSidebarClose" type="button" aria-label="Закрыть меню"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
   <nav class="routerSidebarNav" aria-label="Разделы панели">
     <details class="routerNavSection" data-nav-section="workspace"><summary>Рабочее пространство</summary><div>
@@ -835,6 +840,7 @@ html[data-hub-design="lite"] .routerShell .routerFlow{display:none}
     <details class="routerNavSection" data-nav-section="management"><summary>Управление</summary><div>
       <form method="post" id="routerControlForm">
         <input type="hidden" name="key" value="$(h "$key")">
+          <input type="hidden" name="panel_update_token" value="$(h "$(panel_update_token)")">
         <button class="routerNavItem" name="action" value="start"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m8 4 12 8-12 8z"/></svg></span><span>Запустить Remote</span></button>
         <button class="routerNavItem" name="action" value="restart"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 4v6h-6M20 10a8 8 0 1 0 0 5"/></svg></span><span>Перезапустить Remote</span></button>
         <button class="routerNavItem" name="action" value="stop"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="2"/></svg></span><span>Остановить Remote</span></button>
@@ -888,7 +894,7 @@ html[data-hub-design="lite"] .routerShell .routerFlow{display:none}
 <main class="wrap" id="routerWorkspace">
   <header class="routerTopbar">
     <button class="routerSidebarMenu" id="routerSidebarMenu" type="button" aria-label="Открыть меню" aria-controls="routerSidebar" aria-expanded="false"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-    <div class="routerBreadcrumb"><span class="routerDesktopPath">Рабочее пространство / </span><strong>Роутер</strong><span class="routerMobileBrand"><span class="routerBrandMark" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14l4-9v6h4l-4 8v-5z"/></svg></span><span>OWRT Hub <b>v125</b></span></span></div>
+    <div class="routerBreadcrumb"><span class="routerDesktopPath">Рабочее пространство / </span><strong>Роутер</strong><span class="routerMobileBrand"><span class="routerBrandMark" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 14l4-9v6h4l-4 8v-5z"/></svg></span><span>OWRT Hub <b>v130</b></span></span></div>
     <div class="routerTopActions"><button class="btn routerUpdateButton" type="button" data-router-update-open>Проверить обновление панели</button><a class="btn" href="/cgi-bin/luci/">Открыть LuCI</a></div>
   </header>
   <dialog id="routerUpdateDialog" class="routerUpdateDialog" aria-labelledby="routerUpdateTitle" data-router-update-token="$(h "$(panel_update_token)")">
@@ -926,7 +932,7 @@ EOF
         <div class="routerConnectionStage">
           <svg class="routerConnectionWires" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true"><path d="M245 90C290 90 285 45 355 45M245 90C290 90 285 135 355 135"/><path class="routerFlow" d="M245 90C290 90 285 45 355 45"/></svg>
           <div class="routerConnectionNode"><small>Этот роутер</small><strong>$(h "$router_name")</strong><em>$(h "$router_id")</em></div>
-          <div class="routerConnectionNode"><small>Xray → VPS</small><strong>$(h "$(uci_get vps_host 'Не задан'):$(uci_get vps_port 8443)")</strong><em class="$(h "$xray_tone")">Xray: $(h "$xray_state")</em></div>
+          <div class="routerConnectionNode"><small>Xray → VPS</small><strong>$(h "$(uci_get vps_host 'Не задан'):$(uci_get vps_port 8445)")</strong><em class="$(h "$xray_tone")">Xray: $(h "$xray_state")</em></div>
           <div class="routerConnectionNode"><small>Heartbeat → Hub</small><strong>$(h "${hub_url:-Не задан}")</strong><em>Интервал: $(h "$(uci_get heartbeat_interval 30)") сек</em></div>
         </div>
         <p class="routerConnectionHint">Маршрут из настроек. Доступность удалённых узлов здесь не проверяется.</p>
@@ -942,6 +948,7 @@ EOF
         <p class="helperText">Вставь сюда блок команд из OpenWrt config на VPS. Роутер сам применит UCI, пересоберет Xray config, включит сервис и отправит heartbeat.</p>
         <form method="post">
           <input type="hidden" name="key" value="$(h "$key")">
+          <input type="hidden" name="panel_update_token" value="$(h "$(panel_update_token)")">
           <textarea class="scriptBox" name="xray_settings_script" wrap="soft" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" placeholder="uci -q delete owrtremote.main
 uci set owrtremote.main=remote
 uci set owrtremote.main.enabled='1'
@@ -964,11 +971,13 @@ EOF
       <h2>Настройки роутера</h2>
       <form method="post" class="headActionForm">
         <input type="hidden" name="key" value="$(h "$key")">
+          <input type="hidden" name="panel_update_token" value="$(h "$(panel_update_token)")">
         <button class="btn clearBtn" name="action" value="clear_config">Очистить Конфигурацию</button>
       </form>
     </div>
     <form method="post">
       <input type="hidden" name="key" value="$(h "$key")">
+          <input type="hidden" name="panel_update_token" value="$(h "$(panel_update_token)")">
       <label class="check"><input type="checkbox" name="enabled" value="1" $enabled_checked> Включить агент и автозапуск</label>
       <div class="formgrid">
 EOF
@@ -977,7 +986,7 @@ EOF
 	field role "Роль" text "main ставь для главного роутера. node ставь для дополнительных роутеров, которые просто цепляешь и мониторишь."
 	field public_url "Public URL" text "Обычно оставь пустым. Нужно только если у роутера уже есть своя готовая публичная ссылка."
 	field hub_url "Hub URL" text "Адрес веб-панели на VPS, куда роутер отправляет online/offline. Бери из VPS, например http://VPS_IP:8088."
-	field hub_token "Hub token" password "Секрет AGENT_TOKEN из VPS-хаба. Его показывает команда init/serve на VPS; нужен для heartbeat."
+	field hub_token "Hub token" password "Индивидуальный ключ этого роутера из OpenWrt config. Ключ другого узла здесь не подходит."
 	field heartbeat_interval "Heartbeat, секунд" number "Как часто роутер сообщает VPS, что он online. Обычно 30 секунд, меньше 10 не ставь."
 	field xray_bin "Xray binary" text "Путь к Xray на роутере. Если ставил пакет xray-core, обычно оставь /usr/bin/xray."
 	field xray_config "Xray config" text "Куда агент сохранит клиентский Xray-конфиг. Обычно оставь /etc/xray/owrt-remote-client.json."
@@ -985,12 +994,13 @@ EOF
 	cat <<EOF
       <label class="check"><input type="checkbox" name="vps_host_auto" value="1" $vps_host_auto_checked> Автоматически обновлять VPS host</label>
       <span class="hint">Управляет только адресом Xray: выключено — VPS host сохраняется; включено — Hub может изменить его и перезапустить Xray. Hub URL настраивается отдельно.</span>
-      <label class="check"><input type="checkbox" name="wan_direct" value="1" $wan_direct_checked> Соединение с Hub напрямую через WAN</label>
-      <span class="hint">Heartbeat и Xray обходят Podkop. DNS берётся с WAN, настройки LAN не меняются.</span>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><label class="check" style="margin:0"><input type="checkbox" name="wan_direct" value="1" $wan_direct_checked> Соединение с Hub напрямую через WAN</label><button type="button" class="btn" id="routerWanCheck">Проверить WAN</button></div>
+      <span class="hint">Проверьте выбранные интерфейсы перед включением. Проверка учитывает Podkop, Forkop и Tachyon и не меняет настройки.</span>
+      <div id="routerWanCheckResult" class="notice" role="status" aria-live="polite" style="white-space:pre-line" hidden></div>
 EOF
 	wan_interface_field
 	field wan_dns "WAN DNS" text "Необязательно: IP DNS-сервера для Remote. Пустое поле — DNS от провайдера на WAN."
-	field vps_port "VPS Xray port" number "Порт Xray на VPS для reverse-туннеля. Должен совпадать с render-xray на VPS, обычно 8443."
+	field vps_port "VPS Xray port" number "Порт Xray на VPS для reverse-туннеля. Должен совпадать с портом Hub на сервере; по умолчанию 8445."
 	field vless_uuid "VLESS UUID" text "Уникальный UUID роутера. Бери из карточки роутера на VPS или из команды print-openwrt-config."
 	field vless_encryption "VLESS encryption" text "Для этой схемы оставь none. Меняй только если сам меняешь Xray-конфиг на VPS."
 	field vless_flow "VLESS flow" text "Обычно оставь пустым. Нужно только для специальных режимов Xray."
@@ -1118,6 +1128,35 @@ document.querySelectorAll('[data-wan-picker]').forEach(function(picker) {
   picker.addEventListener('change', updateSelection);
   updateSelection();
 });
+var wanCheckButton=document.getElementById('routerWanCheck');
+if(wanCheckButton)wanCheckButton.addEventListener('click',async function(){
+  var form=wanCheckButton.closest('form'),box=document.getElementById('routerWanCheckResult');
+  var choices=Array.from(form.querySelectorAll('input[name="wan_interface"]:checked')).map(function(input){return input.value;});
+  box.hidden=false;box.className='notice';
+  if(!choices.length||choices.length>3){box.textContent='Выберите от одного до трёх WAN интерфейсов для проверки.';return;}
+  var body=new URLSearchParams();body.set('action','wan_check');
+  body.set('key',form.querySelector('input[name="key"]').value);
+  body.set('panel_update_token',form.querySelector('input[name="panel_update_token"]').value);
+  ['vps_host','vps_port','wan_dns'].forEach(function(name){var field=form.querySelector('input[name="'+name+'"]');if(field)body.set(name,field.value);});
+  choices.forEach(function(value){body.append('wan_interface',value);});
+  wanCheckButton.disabled=true;box.textContent='Проверяем интерфейс, DNS и TLS Hub… Рабочий туннель не перезапускается.';
+  var controller=new AbortController(),timer=setTimeout(function(){controller.abort();},55000);
+  var messages={interface_unavailable:'Интерфейс не найден или не имеет физического устройства.',no_default_route:'На этом интерфейсе нет маршрута в Интернет. Выберите настоящий WAN или PPPoE-интерфейс.',hub_tls_not_configured:'Не задан HTTPS Hub или TLS endpoint. Проверка не завершена.',dns_failed:'DNS через выбранный WAN не вернул настоящий адрес VPS.',xray_missing:'Не найден Xray для временной проверки.',low_memory:'Для временной проверки недостаточно свободной RAM. Настройки не менялись.',temporary_port_busy:'Не найден свободный временный локальный порт.',probe_start_failed:'Временный тест не запустился; это не означает, что рабочий WAN неисправен.',tls_verified:'TLS Hub проверен через этот WAN. Проверка сертификата включена.',tls_wrong_name:'VPS вернул сертификат другого имени. Проверьте порт Hub: он может конфликтовать с 3x-ui или другой службой.',tls_certificate:'Сертификат не прошёл проверку. Проверьте имя Hub, сертификат, время роутера и CA.',connection_timeout:'Соединение не ответило вовремя. Проверьте выбранный интерфейс, маршрут и порт VPS.',connection_failed:'Не удалось подтвердить соединение с Hub через этот WAN.',probe_failed:'Проверка не завершена; текущее подключение сохранено.'};
+  try{
+    var response=await fetch(location.pathname,{method:'POST',body:body,credentials:'same-origin',cache:'no-store',signal:controller.signal});
+    var data=await response.json();if(!response.ok||!data.ok)throw new Error(data.error||'Проверка не завершена.');
+    var lines=[],software={podkop:'Podkop',forkop:'Forkop',tachyon:'Tachyon'};if(data.software&&data.software.length)lines.push('Обнаружено: '+data.software.map(function(name){return software[name]||name;}).join(', ')+'.');
+    var good=false;
+    (data.results||[]).forEach(function(item){
+      lines.push(item.interface+(item.device?' ('+item.device+')':'')+': '+(messages[item.reason]||messages.probe_failed));
+      if(item.recommendation==='can_enable'){good=true;lines.push(data.software&&data.software.length?'Можно включать прямое соединение на этом интерфейсе.':'Прямой WAN доступен. Podkop, Forkop и Tachyon не обнаружены; галочка обычно не обязательна.');lines.push('После сохранения проверьте также админку и SSH через Hub.');}
+      else if(item.recommendation==='web_only')lines.push('HTTPS панели доступен, но старый VLESS без TLS этим тестом не проверен.');
+      else lines.push('По этому результату включать прямой WAN пока не рекомендуется.');
+    });
+    lines.push('Настройки и рабочий туннель не изменены.');box.textContent=lines.join('\n');box.className='notice '+(good?'ok':'warn');
+  }catch(error){box.textContent=error.name==='AbortError'?'Истекло время проверки. Рабочее подключение не изменено.':error.message;box.className='notice bad';}
+  finally{clearTimeout(timer);wanCheckButton.disabled=false;}
+});
 </script>
 </body>
 </html>
@@ -1152,6 +1191,22 @@ if [ "$action" = panel_update ]; then
 	exit 0
 fi
 
+if [ "$action" = wan_check ]; then
+    if ! panel_update_confirmed; then
+        printf 'Status: 403 Forbidden\r\n';http_json;printf '{"ok":false,"error":"Нужно подтверждение формы панели."}\n';exit 0
+    fi
+    interfaces="$(param_values wan_interface | tr '\n' ' ')"
+    case "$interfaces" in ''|*[!a-zA-Z0-9_.:\ -]*)
+        printf 'Status: 400 Bad Request\r\n';http_json;printf '{"ok":false,"error":"Выберите WAN интерфейс."}\n';exit 0;;
+    esac
+    if result="$(OWRT_REMOTE_PROBE_VPS_HOST="$(param vps_host)" OWRT_REMOTE_PROBE_VPS_PORT="$(param vps_port)" OWRT_REMOTE_WAN_DNS="$(param wan_dns)" timeout 50 "$AGENT" wan-check "$interfaces" 2>/dev/null)" && [ -n "$result" ]; then
+        http_json;printf '%s\n' "$result"
+    else
+        printf 'Status: 503 Service Unavailable\r\n';http_json;printf '{"ok":false,"error":"Проверка не завершилась. Текущее подключение не изменено."}\n'
+    fi
+    exit 0
+fi
+
 case "$action" in
 	donate) render_donate_page; exit 0 ;;
 esac
@@ -1164,6 +1219,11 @@ if [ "$action" = "download_config" ]; then
 fi
 
 if [ "${REQUEST_METHOD:-GET}" = "POST" ]; then
+    if ! panel_update_confirmed; then
+        printf 'Status: 403 Forbidden\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n'
+        printf 'Нужно подтверждение формы панели. Обнови страницу.'
+        exit 0
+    fi
 	case "$action" in
 		save)
 			save_config

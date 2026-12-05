@@ -126,7 +126,7 @@ class WanDnsTests(unittest.TestCase):
     def test_malformed_empty_and_invalid_ipv4_are_parse_errors(self):
         for reply in ("", "unexpected output\n", HEADER + "*** Can't find bronsvn.developer.li: Parse error\n",
                       *(HEADER + f"Name: bronsvn.developer.li\nAddress: {ip}\n" for ip in
-                        ("999.243.19.232", "132.243.19", "203.0.113.52.evil", "0203.0.113.52", "", "-1.2.3.4"))):
+                        ("999.203.113.52", "203.0.113", "203.0.113.52.evil", "0203.0.113.52", "", "-1.2.3.4"))):
             with self.subTest(reply=reply):
                 result = self.run_shell(reply)
                 self.assertNotEqual(result.returncode, 0)

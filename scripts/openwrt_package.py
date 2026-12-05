@@ -19,6 +19,7 @@ import tarfile
 import tempfile
 import time
 import urllib.parse
+import urllib.error
 import urllib.request
 import zlib
 
@@ -29,6 +30,7 @@ DOWNLOADS = "https://downloads.openwrt.org/releases/"
 EXECUTABLES = {
     "usr/sbin/owrt-remote", "www/cgi-bin/owrt-remote",
     "etc/init.d/owrt-remote",
+    "etc/init.d/owrt-remote-migration",
     "etc/hotplug.d/iface/99-owrt-remote",
 }
 
@@ -46,8 +48,16 @@ class Links(HTMLParser):
 
 def get_text(url):
     request = urllib.request.Request(url, headers={"User-Agent": "OpenWrt-Remote-package-builder"})
-    with urllib.request.urlopen(request, timeout=45) as response:
-        data = response.read(4 * 1024 * 1024 + 1)
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=45) as response:
+                data = response.read(4 * 1024 * 1024 + 1)
+            break
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if isinstance(error,urllib.error.HTTPError) and error.code not in {429,500,502,503,504}:raise
+            if attempt==3:raise
+            print('Retrying official SDK metadata: '+url,flush=True)
+            time.sleep(2**attempt)
     if len(data) > 4 * 1024 * 1024:
         raise ValueError("oversized SDK metadata: " + url)
     return data.decode("utf-8")
@@ -92,6 +102,48 @@ def release_asset(tag, filename):
     return expected_url, digest.removeprefix('sha256:')
 
 
+def previous_published_package(version, revision, series, extension):
+    """Find an existing published predecessor, allowing skipped local revisions."""
+    headers={'User-Agent':'OpenWrt-Remote-package-builder','Accept':'application/vnd.github+json'}
+    if os.environ.get('GITHUB_TOKEN'):headers['Authorization']='Bearer '+os.environ['GITHUB_TOKEN']
+    candidates=[]
+    for page in range(1,6):
+        url='https://api.github.com/repos/kzolotarev95/luci-app-owrt-remote/releases?per_page=100&page='+str(page)
+        with urllib.request.urlopen(urllib.request.Request(url,headers=headers),timeout=45) as response:
+            data=response.read(4194305)
+        if len(data)>4194304:raise ValueError('oversized Release metadata')
+        releases=json.loads(data)
+        if not isinstance(releases,list):raise ValueError('invalid Release list')
+        for release in releases:
+            match=re.fullmatch(r'v([0-9]+)(?:-r([1-9][0-9]*))?',release.get('tag_name',''))
+            if not match or release.get('draft') or release.get('prerelease'):continue
+            old_version,number=int(match[1]),int(match[2] or 1)
+            if (old_version,number)>=(int(version),int(revision)):continue
+            name=f'{PACKAGE}_{old_version}-r{number}_openwrt-{series}_{"noarch" if extension==".apk" else "all"}{extension}'
+            if any(asset.get('name')==name for asset in release.get('assets',[])):
+                candidates.append((old_version,number,release['tag_name'],name))
+        if len(releases)<100:break
+    if not candidates:raise ValueError('No published predecessor package for this series')
+    _,_,tag,name=max(candidates)
+    return tag,name
+
+
+def verify_build_run(run, jobs, builds):
+    """Reuse only this repository's completed, successful SDK matrix."""
+    repository='kzolotarev95/luci-app-owrt-remote'
+    if (run.get('repository',{}).get('full_name')!=repository
+            or run.get('head_repository',{}).get('full_name')!=repository
+            or run.get('path')!='.github/workflows/openwrt-packages.yml'
+            or run.get('status')!='completed'
+            or not re.fullmatch('[a-f0-9]{40}',run.get('head_sha',''))):
+        raise ValueError('Not a completed package build from this repository')
+    expected={f"SDK {item['version']} / {item['id']}" for item in builds}
+    sdk=[job for job in jobs if job.get('name','').startswith('SDK ')]
+    if len(sdk)!=len(expected) or {job['name'] for job in sdk}!=expected or any(job.get('conclusion')!='success' for job in sdk):
+        raise ValueError('The original SDK matrix did not succeed completely')
+    return run['head_sha']
+
+
 def latest_release(series, html):
     candidates = [link.rstrip("/") for link in Links(html).links
                   if re.fullmatch(re.escape(series) + r"\.[0-9]+/", link)]
@@ -123,6 +175,30 @@ def checksum(text, filename):
 def sha256(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def sdk_metadata(base):
+    """The official HTTPS index also publishes the SDK's exact SHA256.
+
+    Use that same-origin digest only if the separate sums endpoint is
+    temporarily unavailable; never accept a missing or conflicting digest.
+    """
+    index = get_text(base)
+    name = sdk_name(index)
+    try:
+        return name, checksum(get_text(base + 'sha256sums'), name)
+    except urllib.error.HTTPError as error:
+        if error.code not in {429, 500, 502, 503, 504}:
+            raise
+    values = []
+    for row in re.findall(r'<tr\b[^>]*>.*?</tr>', index, re.S | re.I):
+        if not re.search(r'<a\b[^>]*href=["\']' + re.escape(name) + r'["\']', row, re.I):
+            continue
+        values.extend(re.findall(r'<td\b[^>]*class=["\']sh["\'][^>]*>\s*([a-fA-F0-9]{64})\s*</td>', row, re.I))
+    if len(set(value.lower() for value in values)) != 1:
+        raise ValueError('missing or ambiguous SDK SHA256 in official index: ' + name)
+    print('Using SHA256 from the same official SDK index: ' + name, flush=True)
+    return name, values[0].lower()
 
 
 def download(url, path, expected):
@@ -227,7 +303,9 @@ def payload():
             name = path.relative_to(base).as_posix()
             if name in result:
                 raise ValueError("duplicate package payload: " + name)
-            data = path.read_bytes().replace(b"\r\n", b"\n")
+            data = path.read_bytes()
+            if not name.endswith('.sig'):
+                data = data.replace(b"\r\n", b"\n")
             mode = 0o755 if name in EXECUTABLES else 0o644
             if name == "etc/config/owrtremote":
                 mode = 0o600
@@ -481,8 +559,7 @@ def build(args):
         raise ValueError("noarch script-only build cannot contain ELF binaries")
     series = ".".join(args.release.split(".")[:2])
     base = DOWNLOADS + f"{args.release}/targets/{args.target}/{args.subtarget}/"
-    name = sdk_name(get_text(base))
-    expected = checksum(get_text(base + "sha256sums"), name)
+    name, expected = sdk_metadata(base)
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="owrt-package-") as folder:
@@ -500,7 +577,7 @@ def build(args):
         prepare(sdk / "package" / PACKAGE)
         # Use feed revisions from THIS SDK, not today's unrelated feed heads.
         subprocess.run(["./scripts/feeds", "update", "base", "packages", "luci"], cwd=sdk, check=True)
-        subprocess.run(["./scripts/feeds", "install", "luci-base", "rpcd-mod-file", "uhttpd", "jsonfilter", "curl", "ca-bundle", "etherwake"], cwd=sdk, check=True)
+        subprocess.run(["./scripts/feeds", "install", *dependencies()], cwd=sdk, check=True)
         with (sdk / ".config").open("a") as config:
             config.write(f"\nCONFIG_PACKAGE_{PACKAGE}=m\nCONFIG_SIGNED_PACKAGES=n\n")
         subprocess.run(["make", "defconfig"], cwd=sdk, check=True)

@@ -152,13 +152,6 @@ else
 	xray_control_result_json() { printf null; }
 	xray_control_dispatch() { return 0; }
 fi
-FIRMWARE_CONTROL_HELPER="${OWRT_REMOTE_FIRMWARE_CONTROL_HELPER:-/usr/lib/owrt-remote/firmware-control.sh}"
-if [ -r "$FIRMWARE_CONTROL_HELPER" ]; then
-	. "$FIRMWARE_CONTROL_HELPER"
-else
-	firmware_control_result_json() { printf null; }
-	firmware_control_dispatch() { return 0; }
-fi
 TACHYON_HELPER="${OWRT_REMOTE_TACHYON_HELPER:-/usr/lib/owrt-remote/tachyon.sh}"
 if [ -r "$TACHYON_HELPER" ]; then
     . "$TACHYON_HELPER"
@@ -699,7 +692,7 @@ render_client_config() (
 	case "$transport_security" in
 		tls) transport_tls=", \"tlsSettings\": {\"serverName\": \"$(json_escape "$(uci_get tls_server_name "$vps_host")")\", \"allowInsecure\": false, \"minVersion\": \"1.2\"}" ;;
 		reality) transport_tls=", \"realitySettings\": {\"serverName\": \"$(json_escape "$reality_server_name")\", \"publicKey\": \"$(json_escape "$reality_public_key")\", \"shortId\": \"$(json_escape "$reality_short_id")\", \"fingerprint\": \"$(json_escape "$reality_fingerprint")\", \"spiderX\": \"$(json_escape "$reality_spider_x")\"}" ;;
-		none) die 'OWRT Hub v126 поддерживает только TLS. Примените TLS-конфигурацию из Hub.' ;;
+		none) die 'OWRT Hub v130 поддерживает TLS или Reality. Примените TLS-конфигурацию из Hub.' ;;
 		*) die 'Неподдерживаемая защита транспорта' ;;
 	esac
 	local wan_sockopt wan_xray_device
@@ -1251,7 +1244,6 @@ send_heartbeat() {
 				mv -f "$dir/last" "${TMPDIR:-/tmp}/owrt-remote-heartbeat-last"
 				cat "$response"
 				xray_control_dispatch "$response" || log 'Remote Xray: команда не принята; повторная доставка при следующем Heartbeat'
-				firmware_control_dispatch "$response" || log 'Firmware update: команда не принята; повторная доставка при следующем Heartbeat'
 				tachyon_reconcile_xray || log 'Tachyon: обновление маршрута отложено'
 				log "Heartbeat: OK; Hub=$safe_endpoint; WAN_direct=$(uci_get wan_direct 0); WAN_active=$(cat "$WAN_STATE/active-interface" 2>/dev/null)"
 				return 0
@@ -2221,9 +2213,6 @@ case "$cmd" in
 		;;
 	xray-control-execute)
 		xray_control_execute "$@"
-		;;
-	firmware-control-worker)
-		firmware_control_worker "$@"
 		;;
     tachyon-status)
         tachyon_json force
