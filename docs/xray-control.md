@@ -50,7 +50,7 @@ Xray и журнал результатов. Доступ определяетс
 Для установки только этой правки на VPS:
 
 ```powershell
-$Fix = "C:\Users\k.zolotarev95\Documents\openwrt overlay\vps\deploy-xray-control-ui.ps1"
+$Fix = "C:\Users\developer\Documents\openwrt overlay\vps\deploy-xray-control-ui.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Vps "root@203.0.113.55" -Action Install
 ```
 
@@ -74,7 +74,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Vps "root@203.0.11
 Сначала VPS, затем каждый нужный роутер:
 
 ```powershell
-$Fix = "C:\Users\k.zolotarev95\Documents\openwrt overlay\vps\deploy-xray-control.ps1"
+$Fix = "C:\Users\developer\Documents\openwrt overlay\vps\deploy-xray-control.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Vps "root@203.0.113.55" -Action Install
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Router "root@192.168.2.1" -Action Install
 ```
@@ -82,7 +82,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Router "root@192.1
 Откат файлов из резервной копии:
 
 ```powershell
-$Fix = "C:\Users\k.zolotarev95\Documents\openwrt overlay\vps\deploy-xray-control.ps1"
+$Fix = "C:\Users\developer\Documents\openwrt overlay\vps\deploy-xray-control.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Router "root@192.168.2.1" -Action Rollback
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Vps "root@203.0.113.55" -Action Rollback
 ```

@@ -78,7 +78,7 @@ base64/zlib bundle и `HUB_LOG_MAINTENANCE_SHA256` больше нет. Кома
 PowerShell Windows 11:
 
 ```powershell
-$Fix = "C:\Users\k.zolotarev95\Documents\openwrt overlay\vps\deploy-log-maintenance.ps1"
+$Fix = "C:\Users\developer\Documents\openwrt overlay\vps\deploy-log-maintenance.ps1"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $Fix -Vps "root@203.0.113.52" -Action Install
 ```
 
