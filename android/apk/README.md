@@ -1,6 +1,14 @@
-# OWRT Hub для Android
+# BlackorangeHUB для Android
 
-Текущая сборка: **OWRT-Hub-Android-0.3.15-v126.apk**, Android 8.0+.
+[Скачать 0.3.16-v201 (debug APK)](BlackorangeHUB-Android-0.3.16-v201-debug.apk?raw=true) · [SHA-256](SHA256SUMS) · [Документация Android](../README.md)
+
+Тестовая сборка с фирменным значком и экраном запуска BlackorangeHUB. Android 8.0+, пакет `ru.owrthub.app`. Укажите адрес своего HTTPS Hub после установки.
+
+Сертификат debug-сборки отличается от сертификата архивной версии 0.3.15. Для проверки используйте отдельное устройство или чистый профиль Android. Обновление поверх APK с другим сертификатом Android отклоняет.
+
+## Архив 0.3.15-v126
+
+Предыдущая сборка: **OWRT-Hub-Android-0.3.15-v126.apk**, Android 8.0+.
 
 [Скачать Android APK](https://github.com/kzolotarev95/luci-app-owrt-remote/releases/download/v126-r10/OWRT-Hub-Android-0.3.15-v126.apk) · [Изменения 0.3.15](../CHANGES-0.3.15.md) · [Выпуск v126](https://github.com/kzolotarev95/luci-app-owrt-remote/releases/tag/v126-r10)
 
