@@ -1360,10 +1360,10 @@ public final class NativeSettingsActivity extends Activity {
     brand.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
     View crown = ui.iconBadge("crown", ui.AMBER, 56);
     crown.setTag("about-crown");
-    crown.setContentDescription("Золотая корона OWRT Hub");
+    crown.setContentDescription("Золотая корона BlackorangeHUB");
     brand.addView(crown); brand.addView(ui.spacer(14)); add(brand);
     body(
-        "OWRT Hub для Android\nВерсия приложения: "
+        "BlackorangeHUB для Android\nВерсия приложения: "
             + BuildConfig.VERSION_NAME
             + "\nВерсия Hub: "
             + data.optString("hub_version", "—")

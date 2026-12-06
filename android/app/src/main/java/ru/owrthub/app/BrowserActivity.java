@@ -184,7 +184,7 @@ public final class BrowserActivity extends Activity {
     toolbar.setPadding(dp(6), dp(2), dp(6), dp(2));
     LinearLayout labels = new LinearLayout(this);
     labels.setOrientation(LinearLayout.VERTICAL);
-    title = label("OWRT Hub", 17, TEXT, true);
+    title = label("BlackorangeHUB", 17, TEXT, true);
     title.setSingleLine(true);
     subtitle = label("Android · " + BuildConfig.VERSION_NAME, 10, MUTED, false);
     subtitle.setSingleLine(true);
@@ -227,7 +227,7 @@ public final class BrowserActivity extends Activity {
     TextView heading = label("Ваш Hub.\nНа вашем сервере.", 22, TEXT, true);
     heading.setGravity(Gravity.CENTER);
     form.addView(heading);
-    addText(form, "Подключение к панели OWRT Hub", 11, MUTED, 5, 17)
+    addText(form, "Подключение к панели BlackorangeHUB", 11, MUTED, 5, 17)
         .setGravity(Gravity.CENTER);
     hostField =
         field(
@@ -276,7 +276,7 @@ public final class BrowserActivity extends Activity {
             14,
             0);
     body.addView(connection, new FrameLayout.LayoutParams(-1, -1));
-    title.setText("OWRT Hub");
+    title.setText("BlackorangeHUB");
     subtitle.setText("Подключение · " + BuildConfig.VERSION_NAME);
   }
 
@@ -444,7 +444,7 @@ public final class BrowserActivity extends Activity {
     title.setText(
         tabs.size() > 1 && tab != null && tab.web.getTitle() != null
             ? tab.web.getTitle()
-            : "OWRT Hub");
+            : "BlackorangeHUB");
     subtitle.setText(
         "Android · " + BuildConfig.VERSION_NAME
             + (tabs.size() > 1 ? " · экран " + tabs.size() : ""));

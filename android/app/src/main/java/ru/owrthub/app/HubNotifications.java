@@ -35,7 +35,7 @@ final class HubNotifications {
     if (prefs(a).getBoolean("offered", false)) return;
     prefs(a).edit().putBoolean("offered", true).apply();
     new AlertDialog.Builder(a)
-        .setTitle("Уведомления OWRT Hub")
+        .setTitle("Уведомления BlackorangeHUB")
         .setMessage(
             "Получать события Hub, когда приложение свёрнуто? Android будет показывать постоянное"
                 + " уведомление о подключении. Включить или выключить можно в разделе"

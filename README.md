@@ -8,6 +8,7 @@
 
 <p align="center">
   <a href="#быстрый-старт">Установка</a> ·
+  <a href="#интерфейсы">Интерфейсы</a> ·
   <a href="#android">Android</a> ·
   <a href="https://github.com/Blackorange0110/luci-app-owrt-remote/releases">Релизы</a> ·
   <a href="#документация">Документация</a>
@@ -27,6 +28,25 @@ BlackorangeHUB объединяет роутеры OpenWrt в одной веб-
 | **Диагностика** | Проверять состояние агента и туннеля, смотреть результаты команд и управлять Xray через heartbeat. |
 | **Обслуживание** | Обновлять Hub и панели роутеров с проверкой подписей, запускать выборочные обновления и перезапуски, экспортировать резервные копии. |
 | **Управление доступом** | Настраивать пользователей, права и TOTP, просматривать активные сессии и уведомления. |
+
+## Интерфейсы
+
+Скриншоты сделаны на демонстрационных данных. Нажмите на изображение, чтобы открыть его в полном размере.
+
+### Веб-панель Hub
+
+[![Дашборд BlackorangeHUB с показателями и картой подключений](assets/screenshots/blackorangehub/hub.png)](assets/screenshots/blackorangehub/hub.png)
+
+### Панель роутера OpenWrt
+
+[![Панель OpenWrt со статусами агента и схемой подключения](assets/screenshots/blackorangehub/router.png)](assets/screenshots/blackorangehub/router.png)
+
+### Приложение Android
+
+<p align="center">
+  <a href="assets/screenshots/blackorangehub/android-dashboard.png"><img src="assets/screenshots/blackorangehub/android-dashboard.png" width="310" alt="Дашборд BlackorangeHUB на Android"></a>
+  <a href="assets/screenshots/blackorangehub/android-routers.png"><img src="assets/screenshots/blackorangehub/android-routers.png" width="310" alt="Список и показатели роутеров в BlackorangeHUB на Android"></a>
+</p>
 
 ## Быстрый старт
 
@@ -58,7 +78,7 @@ HTTPS Hub. В приложении доступны дашборд, карта, 
 уведомления, SSH-консоль, заметки и Wake-on-LAN. LuCI открывается во встроенном
 браузере инструментов.
 
-[Скачать Android APK 0.3.16-v201 (тестовая сборка)](android/apk/BlackorangeHUB-Android-0.3.16-v201-debug.apk?raw=true) ·
+[Скачать Android APK 0.3.17-v201 (тестовая сборка)](android/apk/BlackorangeHUB-Android-0.3.17-v201-debug.apk?raw=true) ·
 [Контрольные суммы](android/apk/SHA256SUMS) ·
 [Возможности и сборка приложения](android/README.md)
 
