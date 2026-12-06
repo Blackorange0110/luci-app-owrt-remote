@@ -721,6 +721,11 @@ do_install() {
 	install_files
 	install_python_deps
 	install_xray_service
+	$SUDO systemctl daemon-reload
+	# Hub поднимается ДО настройки TLS: enable-https.sh проверяет
+	# http://127.0.0.1:<порт>/health и сам перезапускает службу.
+	start_hub
+	check_hub || die "Hub установлен, но сервис не поднялся. Лог выше."
 	case "${OWRT_REMOTE_TLS_MODE}" in
 		managed|sni-mux)
 			[ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ] && install_camouflage_site
@@ -729,10 +734,9 @@ do_install() {
 		external) configure_external ;;
 		none) ;;
 	esac
+	# reverse-firewall читает /etc/xray/owrt-remote.json, который появляется
+	# после первого старта Hub.
 	open_firewall
-	$SUDO systemctl daemon-reload
-	start_hub
-	check_hub || die "Hub установлен, но сервис не поднялся. Лог выше."
 	install_owrt_account
 	install_log_limits
 	print_result
