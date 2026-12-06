@@ -15,7 +15,6 @@
 .hubDashboard .hubNavItem{border-radius:6px;min-height:36px;color:var(--muted)}
 .hubDashboard .hubNavItem.is-active,.hubDashboard .hubNavItem[aria-current="page"]{color:var(--cyan);background:color-mix(in srgb,var(--cyan) 10%,var(--bg));border-color:transparent;box-shadow:inset 2px 0 var(--cyan)}
 .hubDashboard .hubNavItem:hover{color:var(--text);background:var(--panel2)}
-.hubDashboard .hubNavItem.hubNavDonate,.hubDashboard .hubNavItem.hubNavDonate:hover,.hubDashboard .hubNavItem.hubNavDonate:focus-visible{color:var(--amber)}
 .hubDashboard .hubShellTopbar{min-height:53px;margin-bottom:19px;padding:0 0 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
 .hubDashboard #hubUpdateBtnDesktop,.hubDashboard #hubUpdateBtnMobile{border-radius:6px;background:var(--panel);border-color:var(--line)}
 .hubDashboard .hubVantageIntro{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 18px;min-width:0}

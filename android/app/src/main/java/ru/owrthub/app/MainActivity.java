@@ -1590,8 +1590,7 @@ public final class MainActivity extends Activity {
     card.setTag("action:" + title);
     card.setGravity(Gravity.CENTER_HORIZONTAL);
     card.setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12));
-    boolean support = title.equals("Поддержать разработку");
-    card.addView(ui.iconBadge(icon, support ? ui.AMBER : ui.MUTED, 26));
+    card.addView(ui.iconBadge(icon, ui.MUTED, 26));
     card.addView(ui.spacer(6));
     TextView actionTitle = ui.text(title, 14, true);
     if (support) actionTitle.setTextColor(ui.AMBER);
@@ -1749,12 +1748,6 @@ public final class MainActivity extends Activity {
           () -> settingsTool("hubUpdate"));
     }
     action("shield", "Активные сессии", "Контроль входов в Hub", () -> settingsTool("sessions"));
-    sectionHeading("Сообщество", "");
-    action(
-        "crown",
-        "Поддержать разработку",
-        "Спасибо за поддержку проекта",
-        () -> settingsTool("donate"));
     action("info", "О приложении", BuildConfig.VERSION_NAME, () -> settingsTool("about"));
     space(8);
     add(
@@ -1892,22 +1885,6 @@ public final class MainActivity extends Activity {
         options.toArray(new String[0]),
         optionActions.toArray(new Runnable[0]),
         drawer);
-    TextView community = ui.label("СООБЩЕСТВО");
-    community.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-    community.setPadding(0, ui.dp(12), 0, ui.dp(12));
-    navigation.addView(menuIconRow(community, "globe", ui.MUTED));
-    navigation.addView(
-        menuButton(
-            "NetHaven · чат",
-            () ->
-                startActivity(
-                    new Intent(
-                        Intent.ACTION_VIEW,
-                        android.net.Uri.parse("https://t.me/+LZDsQJhUfcNhYWEy"))),
-            drawer,
-            false));
-    navigation.addView(
-        menuButton("Поддержать разработку", () -> settingsTool("donate"), drawer, true));
     page.addView(ui.divider());
     TextView account =
         ui.text(
@@ -2027,10 +2004,6 @@ public final class MainActivity extends Activity {
         return "grid";
       case "Обновление панели":
         return "download";
-      case "NetHaven · чат":
-        return "chat";
-      case "Поддержать разработку":
-        return "heart";
       case "Выйти из Hub":
         return "logout";
       default:

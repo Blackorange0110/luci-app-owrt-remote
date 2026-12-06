@@ -30,7 +30,6 @@ def preview_pages():
             "/router/main/notes": hub.router_notes_html(router),
             "/ssh/main/": hub.ssh_terminal_html_v2(hub.vps_terminal_row(), "test"),
             "/router/main/xray-control": hub.router_xray_control_html(router, "test"),
-            "/donate/": hub.donate_html(),
             "/ssh-key-manual/": hub.ssh_key_manual_html(),
         }
     return {path: hub.inject_hub_appearance(path, page.encode("utf-8"), "text/html").decode("utf-8")

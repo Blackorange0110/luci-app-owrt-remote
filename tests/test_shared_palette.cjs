@@ -51,11 +51,6 @@ const pages=JSON.parse(fs.readFileSync(path.join(out,'pages.json'),'utf8'));
     assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage),'none',route+' has no legacy background');
     assert.equal(await page.evaluate(()=>getComputedStyle(document.body,'::before').backgroundImage),'none',route+' has no legacy aura');
    }
-   if(route==='/'){
-    const support=page.locator('.hubNavDonate');
-    assert.equal(await support.evaluate(el=>getComputedStyle(el).color),'rgb(234, 181, 74)','support link stays gold');
-    if(width>680){await support.hover();assert.equal(await support.evaluate(el=>getComputedStyle(el).color),'rgb(234, 181, 74)');}
-   }
    if(route.includes('terminal')||route.startsWith('/ssh/')){
     assert.equal(await page.locator('#terminal').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(21, 24, 29)');
     const theme=await page.evaluate(()=>terminalTheme());assert.equal(theme.background,brand.surface);assert.equal(theme.foreground,brand.textPrimary);

@@ -31,9 +31,7 @@ const output=path.resolve('.test-output/router-csv-ui');fs.mkdirSync(output,{rec
    assert.equal(await panel.locator('#routerCsvFile').evaluate(el=>el.files[0]?.name),'example.csv','selected file survives closing and reopening');
    await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),panel.locator('#routerCsvImport').click()]);
    const imported=await page.evaluate(async()=>{const r=await fetch('/api/routers');return (await r.json()).routers;});assert(imported.some(r=>r.id===`csv-${language}-${width}`&&r.entry_port>0&&r.ssh_entry_port>0));
-   await page.goto(config.url+'/donate/');await page.waitForTimeout(80);assert.equal(await page.locator('.hub-language-toggle').count(),0);assert.equal(await page.locator('html').getAttribute('lang'),language);
-   const card=await page.locator('.donateCard').boundingBox();assert(Math.abs(card.x+card.width/2-width/2)<2,'donation card centered horizontally');if(card.height<850)assert(Math.abs(card.y+card.height/2-450)<2,'donation card centered vertically');
-   await page.screenshot({path:path.join(output,`donate-${width}-${language}.png`)});
+    await page.goto(config.url+'/donate/');await page.waitForTimeout(80);assert.equal(await page.locator('.donateCard').count(),0,'donate page removed');assert.equal(await page.locator('html').getAttribute('lang'),language);
    for(const route of ['/file-manager/main/','/router-updates/','/router/main/xray-control','/router/main/notes','/ssh-key-manual/',`/ssh/csv-${language}-${width}/`]){await page.goto(config.url+route);await page.waitForTimeout(80);assert.equal(await page.locator('.hub-language-toggle').count(),0,route+' must use the saved language without another picker');assert.equal(await page.locator('html').getAttribute('lang'),language);}
    await context.clearCookies({name:'owrt_remote_session'});await page.goto(config.url+'/login');await page.locator('.hub-language-toggle').waitFor();assert.equal(await page.locator('.hub-language-toggle').count(),1);
    await context.close();

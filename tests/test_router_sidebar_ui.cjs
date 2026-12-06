@@ -70,24 +70,6 @@ DRAFT
   return page;
 }
 const html = renderPage(false), draftHtml = renderPage(true);
-// Exercise the real authenticated GET dispatcher, not a copied donation fixture.
-const keyFile=path.join(output,'web-key.fixture');
-fs.writeFileSync(keyFile,'fixture-key\n');
-function renderDonation(key) {
-  return execFileSync(shell,[path.join(root,'files/www/cgi-bin/owrt-remote')],{
-    cwd:root,encoding:'utf8',timeout:45000,env:{...process.env,
-      PATH:path.dirname(shell)+path.delimiter+process.env.PATH,
-      KEY_FILE:keyFile.replace(/\\/g,'/'),REQUEST_METHOD:'GET',CONTENT_TYPE:'',
-      QUERY_STRING:'key='+key+'&action=donate',
-      AGENT:path.join(output,'no-agent').replace(/\\/g,'/'),
-      TMPDIR:output.replace(/\\/g,'/')}});
-}
-const donateResponse=renderDonation('fixture-key');
-assert(donateResponse.includes('Content-Type: text/html; charset=utf-8'));
-assert(donateResponse.includes('class="panel donateCard"'));
-assert(!renderDonation('wrong-key').includes('class="panel donateCard"'),'donation route respects router authentication');
-const donateHtml=donateResponse.slice(donateResponse.indexOf('<!doctype html>'));
-fs.writeFileSync(path.join(output,'donate.html'),donateHtml);
 const requiredFields = ['enabled','router_id','router_name','role','public_url','hub_url','hub_token',
   'heartbeat_interval','xray_bin','xray_config','vps_host','vps_host_auto','wan_direct','wan_interface_picker',
   'wan_interface','wan_dns','vps_port','vless_uuid','vless_encryption','vless_flow','reverse_tag',
@@ -133,7 +115,6 @@ async function noOverflow(page,label) {
         const request=route.request(),u=new URL(request.url());
         requests.push({path:u.pathname,method:request.method(),action:u.searchParams.get('action')});
         if(u.pathname.endsWith('/luci-static/resources/owrt_remote_effects.js'))return route.fulfill({contentType:'text/javascript',body:runtime});
-        if(u.pathname===pagePath && u.searchParams.get('action')==='donate')return route.fulfill({contentType:'text/html; charset=utf-8',body:donateHtml});
         if(u.pathname===pagePath && u.searchParams.get('action')==='logs_clear'){
           assert.equal(request.method(),'POST','log clear remains POST');
           return route.fulfill({contentType:'text/plain; charset=utf-8',body:'Логи Remote очищены.'});
@@ -261,26 +242,6 @@ async function noOverflow(page,label) {
         assert.equal(last.submitter,'apply_xray_settings');
         assert(last.fields.some(([key,value])=>key==='xray_settings_script'&&value===draft));
       }
-      const support=sidebar.locator('.routerDonate');
-      await openMenu();
-      const [donation]=await Promise.all([context.waitForEvent('page'),support.click()]);
-      await donation.waitForLoadState('domcontentloaded');
-      await donation.waitForFunction(()=>hubAppearanceInitialized);
-      assert.equal(new URL(donation.url()).pathname,pagePath,'donation stays on the selected router, including its proxy path');
-      assert.equal(new URL(donation.url()).searchParams.get('action'),'donate');
-      assert((await donation.locator('.donateMessage').innerText()).includes('Буду искренне благодарен за любой донат!'));
-      assert.equal(await donation.locator('.donatePaymentBrand').count(),5,'same bank marks as VPS');
-      const links=await donation.locator('.donateLinkCard').evaluateAll(items=>items.map(item=>({href:item.getAttribute('href'),rel:item.rel,target:item.target})));
-      assert.deepEqual(links.map(item=>item.href),['https://donate.zks95.ugnss.ru','https://donate.zks95.ugnss.ru:8443']);
-      assert(links.every(item=>item.rel==='noopener noreferrer'&&item.target==='_blank'));
-      const back=new URL(await donation.locator('.donateBack').getAttribute('href'),donation.url());
-      assert.equal(back.pathname,pagePath);assert.equal(back.searchParams.get('key'),'fixture-key');assert.equal(back.searchParams.has('action'),false);
-      const banner=await donation.locator('.donateCard').boundingBox();
-      assert(Math.abs(banner.x+banner.width/2-scenario.width/2)<1,'banner is centered');
-      await noOverflow(donation,scenario.name+' donation');
-      await donation.screenshot({path:path.join(output,'donate-'+scenario.name+'.png'),fullPage:false});
-      await donation.close();
-      await closeMenu();
       await page.evaluate(()=>scrollTo(0,0));
       await drawerSettled();
       await noOverflow(page,scenario.name+' final');
