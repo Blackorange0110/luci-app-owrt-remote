@@ -92,7 +92,7 @@ else
 fi
 
 # ---- 2. Загрузка файлов агента ---------------------------------------------
-install_list="$stage/files"
+install_list="$stage/install-list"
 cat >"$install_list" <<'MANIFEST'
 files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
 files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
