@@ -9865,7 +9865,7 @@ function normalizeRouterNotes(value) {{
 }}
 
 function routerNotesPreview(value) {{
-  return normalizeRouterNotes(value).trim().replace(/\s+/g, ' ').slice(0, 220);
+  return normalizeRouterNotes(value).trim().replace(/\\s+/g, ' ').slice(0, 220);
 }}
 
 function syncRouterNotesState(list) {{
