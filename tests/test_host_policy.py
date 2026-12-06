@@ -508,6 +508,26 @@ post_json http://hub.example/api/heartbeat test-token "$TEST_ROOT/payload"
         result = self.run_shell('wan_endpoint_ip http://192.0.2.5:8088/api/heartbeat')
         self.assertEqual(result.stdout, "192.0.2.5")
 
+    def test_manual_reported_ip_wins_over_the_hostname_dns_answer(self):
+        # The manual pin and the DNS answer must be different addresses, or a
+        # passing assertion cannot tell which of the two sources was used.
+        self.config(vps_host="203.0.113.50", vps_host_mode="manual", wan_dns="9.9.9.9")
+        metrics = self.directory / "dns-metrics"
+        result = self.run_shell('wan_endpoint_ip https://hub.example/api/heartbeat',
+                                DNS_ANSWER="198.51.100.50", OWRT_REMOTE_DNS_METRICS=metrics.as_posix())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "203.0.113.50")
+        self.assertEqual(metrics.read_text().strip(), "0 pinned")
+        self.assertFalse((self.directory / "dns").exists())
+        # Negative control: the same literal pin is ignored in automatic mode,
+        # where the endpoint comes from the hostname's A record.
+        self.config(vps_host="203.0.113.50", vps_host_mode="auto", wan_dns="9.9.9.9")
+        result = self.run_shell('wan_endpoint_ip https://hub.example/api/heartbeat',
+                                DNS_ANSWER="198.51.100.50", OWRT_REMOTE_DNS_METRICS=metrics.as_posix())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "198.51.100.50")
+        self.assertIn("hub.example 9.9.9.9", (self.directory / "dns").read_text())
+
     def test_wan_refresh_does_not_accumulate_policy_rules(self):
         self.config(vps_host="203.0.113.50", hub_url="https://hub.example")
         result = self.run_shell('wan_prepare && wan_prepare && wan_prepare')
