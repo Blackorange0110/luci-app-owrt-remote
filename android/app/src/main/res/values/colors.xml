@@ -1,1 +1,11 @@
-<resources><color name="hub_brand_background">#C5ED34</color></resources>
+<resources>
+    <color name="hub_brand_background">#0B0D10</color>
+    <color name="hub_brand_accent">#FF7900</color>
+    <color name="hub_surface">#15181D</color>
+    <color name="hub_border">#292E36</color>
+    <color name="hub_text">#F1F3F5</color>
+    <color name="hub_muted">#929BA8</color>
+    <color name="hub_online">#2DD4A0</color>
+    <color name="hub_offline">#F04444</color>
+    <color name="hub_warning">#EAB54A</color>
+</resources>

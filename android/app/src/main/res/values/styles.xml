@@ -1,15 +1,18 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#C5ED34</item>
-        <item name="android:colorBackground">#0D0E10</item>
-        <item name="android:colorBackgroundFloating">#15171A</item>
-        <item name="android:textColorPrimary">#E8EAED</item>
-        <item name="android:textColorSecondary">#9097A2</item>
+        <item name="android:colorAccent">@color/hub_brand_accent</item>
+        <item name="android:colorBackground">@color/hub_brand_background</item>
+        <item name="android:colorBackgroundFloating">@color/hub_surface</item>
+        <item name="android:textColorPrimary">@color/hub_text</item>
+        <item name="android:textColorSecondary">@color/hub_muted</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">#0D0E10</item>
-        <item name="android:navigationBarColor">#0D0E10</item>
+        <item name="android:statusBarColor">@color/hub_brand_background</item>
+        <item name="android:navigationBarColor">@color/hub_brand_background</item>
         <item name="android:windowActionModeOverlay">true</item>
-        <item name="android:windowBackground">#0D0E10</item>
+        <item name="android:windowBackground">@color/hub_brand_background</item>
+    </style>
+    <style name="AppLaunchTheme" parent="AppTheme">
+        <item name="android:windowBackground">@drawable/blackorange_launch_background</item>
     </style>
 </resources>
