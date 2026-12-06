@@ -33,6 +33,10 @@
   из env/hub.env работает без Xray), а маска чужого xray.service записывается
   маркером /etc/owrt-remote/xray.service.mask, по которому uninstall снимает
   ровно нашу маску и не трогает админскую.
+* D12 — uninstall закрывает в ufw порты текущей установки (их открывал
+  установщик по hub.env), а не захардкоженный набор: в external это 8447, в
+  none — порт панели (на приёмке в VM 8089). Порты читаются до
+  ``rm -rf /etc/owrt-remote``, SSH-порт не закрывается никогда.
 """
 import json
 import os
@@ -1778,6 +1782,214 @@ fi
         # колонки и awk берёт Send-Q.
         self.assertIn('ss -Hltn', INSTALL)
         self.assertNotIn('ss -Hln ', INSTALL)
+
+
+@unittest.skipUnless(WSL or os.name != 'nt', 'нужны POSIX-пути и настоящие права (WSL или Linux)')
+class UninstallUfwPortTests(unittest.TestCase):
+    """D12: uninstall закрывает в ufw порты этой установки, а не хардкод.
+
+    Установщик открывает в ufw порты из hub.env (install.sh, шаг UFW): в
+    managed/sni-mux — HTTP/HTTPS, в external — публичный порт VLESS (8447), в
+    none — порт панели (на приёмке в VM это был нестандартный 8089). Uninstall
+    закрывал фиксированные 80/443/8088/8443/8445 и печатал в отчёте именно их,
+    поэтому правила external/none оставались открытыми, а отчёт перечислял не
+    то, что закрыто.
+
+    Порты обязаны читаться ДО `rm -rf /etc/owrt-remote`: наивный фикс «дочитать
+    hub.env рядом с remove_ufw_rule» работать не может — файла уже нет.
+    """
+
+    HUB_PORTS = ('OWRT_REMOTE_HTTP_PORT=2080\n'
+                 'OWRT_REMOTE_HTTPS_PORT=2443\n'
+                 'OWRT_REMOTE_VLESS_PORT=9447\n'
+                 'OWRT_REMOTE_PORT=9088\n')
+
+    LEGACY = [80, 443, 8088, 8443, 8445]
+
+    UFW_STUB = '''
+printf '%s\\n' "$*" >> "$ROOT/ufw.log"
+exit 0
+'''
+
+    SSHD_STUB = '''
+for arg in "$@"; do
+	case "$arg" in
+		-T) printf 'port %s\\n' "$SSHD_PORT"; exit 0 ;;
+	esac
+done
+exit 1
+'''
+
+    def body(self, order_mutation=False):
+        body = UNINSTALL
+        if order_mutation:
+            # Негативный контроль: ровно наивный фикс — читать hub.env там, где
+            # снимаются правила, то есть уже после rm -rf. Оба assertIn не дают
+            # мутации выродиться в no-op при переименовании строк.
+            read = '\tufw_ports="$(ufw_port_list)"\n'
+            anchor = '\t$SUDO rm -rf /etc/owrt-remote\n'
+            self.assertIn(read, body, 'чтение портов не найдено — мутация выродится в no-op')
+            self.assertIn(anchor, body, 'rm -rf каталога не найден — мутация выродится в no-op')
+            body = body.replace(read, '').replace(anchor, anchor + read)
+        return retarget(body)
+
+    def uninstall(self, hub_env=None, sshd_port='22', order_mutation=False, twice=False):
+        """Прогон настоящего uninstall в песочнице $ROOT.
+
+        Все абсолютные пути перенаправлены в $ROOT, ufw/sshd/systemctl/id —
+        стабы, поэтому ни одного правила хоста тест не трогает.
+        """
+        script = (shell_prelude() + STUB_PRELUDE +
+                  stub('ufw', self.UFW_STUB) +
+                  stub('sshd', self.SSHD_STUB) +
+                  stub('systemctl', 'exit 0\n') +
+                  stub('id', 'printf "0\\n"\n') +
+                  "export SSHD_PORT='%s'\n" % sshd_port +
+                  'export PURGE=0\n'
+                  'export OWRT_REMOTE_STATE_DIR="$ROOT/state"\n'
+                  'mkdir -p "$ROOT/etc/owrt-remote"\n')
+        if hub_env is not None:
+            script += ("cat > \"$ROOT/etc/owrt-remote/hub.env\" <<'HUBENV'\n" +
+                       hub_env.rstrip('\n') + '\nHUBENV\n')
+        body = self.body(order_mutation)
+        marker = '\nmain "$@"\n'
+        self.assertIn(marker, body)
+        body = body[:body.rindex(marker)]
+        script += body
+        script += '\nmain "$@"; printf "run_rc=%s\\n" "$?"\n'
+        script += 'printf "===UFW-LOG===\\n"\n'
+        script += 'cat "$ROOT/ufw.log" 2>/dev/null || true\n'
+        script += 'printf "===END===\\n"\n'
+        if twice:
+            # Повторный uninstall: hub.env уже удалён первым прогоном.
+            script += ('rm -f "$ROOT/ufw.log"\n'
+                       'main "$@"; printf "second_rc=%s\\n" "$?"\n'
+                       'printf "===UFW-LOG===\\n"\n'
+                       'cat "$ROOT/ufw.log" 2>/dev/null || true\n'
+                       'printf "===END===\\n"\n')
+        return run(script, wsl=bool(WSL))
+
+    def logs(self, output):
+        """Списки вызовов ufw по прогонам (лог стаба, не stdout отчёта)."""
+        chunks = output.split('===UFW-LOG===\n')[1:]
+        return [chunk.split('===END===')[0] for chunk in chunks]
+
+    def closed_ports(self, log):
+        ports = []
+        for line in log.splitlines():
+            match = re.match(r'--force delete allow (\d+)/tcp\s*$', line.strip())
+            if match:
+                ports.append(int(match.group(1)))
+        return ports
+
+    def report_line(self, output):
+        for line in output.splitlines():
+            if line.startswith('Порты ufw закрыты:'):
+                return line
+        return None
+
+    def test_hub_env_ports_and_legacy_are_closed_without_duplicates(self):
+        result = self.uninstall(hub_env=self.HUB_PORTS)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'run_rc'), '0', result.stdout + result.stderr)
+        log = self.logs(result.stdout)[0]
+        self.assertEqual(self.closed_ports(log),
+                         [2080, 2443, 9447, 9088] + self.LEGACY, log)
+        # Networked: 80/443 из hub.env и они же legacy — одного вызова хватает.
+        ports = self.closed_ports(log)
+        self.assertEqual(len(ports), len(set(ports)), 'дубли в логе ufw: %s' % ports)
+
+    def test_negative_control_naive_order_loses_the_hub_env_ports(self):
+        # Чтение после rm -rf: hub.env удалён, набор вырождается в legacy.
+        result = self.uninstall(hub_env=self.HUB_PORTS, order_mutation=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ports = self.closed_ports(self.logs(result.stdout)[0])
+        self.assertEqual(ports, self.LEGACY, result.stdout)
+        self.assertNotIn(2080, ports)
+
+    def test_without_hub_env_the_legacy_ports_are_still_closed(self):
+        result = self.uninstall(hub_env=None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'run_rc'), '0', result.stdout + result.stderr)
+        self.assertEqual(self.closed_ports(self.logs(result.stdout)[0]), self.LEGACY)
+        self.assertNotIn('parameter not set', result.stdout + result.stderr)
+
+    def test_ssh_port_is_never_closed_even_when_hub_env_names_it(self):
+        # Порт панели совпал с SSH-портом машины: снятие правила отрезало бы
+        # администратора от сервера, поэтому он не должен попасть в набор.
+        hub = 'OWRT_REMOTE_HTTP_PORT=2080\nOWRT_REMOTE_PORT=2222\n'
+        result = self.uninstall(hub_env=hub, sshd_port='2222')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ports = self.closed_ports(self.logs(result.stdout)[0])
+        self.assertNotIn(2222, ports, result.stdout)
+        self.assertNotIn(22, ports, result.stdout)
+        self.assertIn(2080, ports)
+        self.assertIn(80, ports)
+        for port in self.LEGACY:
+            self.assertIn(port, ports)
+        line = self.report_line(result.stdout)
+        self.assertIsNotNone(line, result.stdout)
+        self.assertNotIn('2222', line)
+
+    def test_report_line_lists_the_ports_that_were_actually_closed(self):
+        # external/none: веб-портов в hub.env нет, открыты 8447 и 8089.
+        hub = ('OWRT_REMOTE_HTTP_PORT=\nOWRT_REMOTE_HTTPS_PORT=\n'
+               'OWRT_REMOTE_VLESS_PORT=8447\nOWRT_REMOTE_PORT=8089\n')
+        result = self.uninstall(hub_env=hub)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        line = self.report_line(result.stdout)
+        self.assertIsNotNone(line, result.stdout)
+        self.assertIn('8447/tcp', line)
+        self.assertIn('8089/tcp', line)
+        expected = ', '.join('%d/tcp' % port for port in
+                             self.closed_ports(self.logs(result.stdout)[0]))
+        self.assertEqual(line.split(':', 1)[1].strip(), expected, line)
+
+    def test_port_that_is_both_in_hub_env_and_legacy_is_closed_once(self):
+        # managed: hub.env называет 80/443, они же в legacy-списке.
+        hub = ('OWRT_REMOTE_HTTP_PORT=80\nOWRT_REMOTE_HTTPS_PORT=443\n'
+               'OWRT_REMOTE_VLESS_PORT=8445\nOWRT_REMOTE_PORT=8088\n')
+        result = self.uninstall(hub_env=hub)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ports = self.closed_ports(self.logs(result.stdout)[0])
+        self.assertEqual(ports, [80, 443, 8445, 8088, 8443], ports)
+
+    def test_second_uninstall_after_the_first_does_not_fail(self):
+        # Идемпотентность: повторный uninstall идёт без hub.env и без падений
+        # под set -u, набор — legacy.
+        result = self.uninstall(hub_env=self.HUB_PORTS, twice=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'run_rc'), '0', result.stdout)
+        self.assertEqual(value(result.stdout, 'second_rc'), '0', result.stdout + result.stderr)
+        logs = self.logs(result.stdout)
+        self.assertEqual(len(logs), 2, result.stdout)
+        self.assertEqual(self.closed_ports(logs[0]), [2080, 2443, 9447, 9088] + self.LEGACY)
+        self.assertEqual(self.closed_ports(logs[1]), self.LEGACY)
+        self.assertNotIn('parameter not set', result.stdout + result.stderr)
+
+    def test_ports_are_read_before_the_config_directory_is_removed(self):
+        main_body = UNINSTALL.split('main() {', 1)[1]
+        self.assertIn('ufw_ports="$(ufw_port_list)"', main_body)
+        self.assertLess(main_body.index('ufw_ports="$(ufw_port_list)"'),
+                        main_body.index('$SUDO rm -rf /etc/owrt-remote'))
+
+    def test_no_hardcoded_port_list_remains_and_ssh_is_not_in_it(self):
+        for port in self.LEGACY:
+            self.assertNotIn('remove_ufw_rule %d' % port, UNINSTALL)
+        self.assertNotIn('remove_ufw_rule 22', UNINSTALL)
+        assignment = re.search(r'(?m)^UFW_LEGACY_PORTS="([^"]*)"$', UNINSTALL)
+        self.assertIsNotNone(assignment, 'legacy-набор портов не найден')
+        self.assertEqual([int(p) for p in assignment.group(1).split()], self.LEGACY)
+
+    def test_hub_env_is_parsed_as_text_not_sourced(self):
+        # requirement: чужой файл не исполняется — uninstall идёт от root.
+        block = extract(UNINSTALL, 'env_file_value')
+        self.assertIn('sed -n', block)
+        code = '\n'.join(line for line in block.splitlines()
+                         if not line.lstrip().startswith('#'))
+        self.assertNotIn('eval', code)
+        self.assertNotIn('. "$HUB_ENV"', code)
+        self.assertNotIn('. "$HUB_ENV"', UNINSTALL)
 
 
 @unittest.skipUnless(SH, 'POSIX shell required')
