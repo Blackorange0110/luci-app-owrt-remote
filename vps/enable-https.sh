@@ -40,6 +40,18 @@ die() {
 	exit 1
 }
 
+start_nginx_unit() {
+	# За прогон nginx запускается ровно дважды: до Certbot (сохранённый vhost
+	# или HTTP-bootstrap) и в enable_nginx_tls. Раньше стартов было пять
+	# (`stop` в install_nginx плюс `enable --now` и `restart` в каждой ветке),
+	# systemd отвечал start-limit-hit, EXIT-ловушка откатывала конфиг и
+	# возвращала только что убранные дубли, `nginx -t` краснел (VM-ACCEPT D5).
+	# reset-failed идемпотентен и снимает лимит, оставшийся от прошлого прогона.
+	$SUDO systemctl enable nginx >/dev/null 2>&1 || true
+	$SUDO systemctl reset-failed nginx >/dev/null 2>&1 || true
+	$SUDO systemctl restart nginx
+}
+
 snapshot_nginx_state() {
 	SNAPSHOT_DIR="$STATE_DIR/nginx-rollback-$(date +%Y%m%d-%H%M%S)-$$"
 	$SUDO mkdir -p "$SNAPSHOT_DIR"
@@ -56,10 +68,20 @@ restore_nginx_state() {
 	[ -f "$SNAPSHOT_DIR/nginx-config.tar" ] || return 0
 	warn "Возвращаю сохранённую конфигурацию nginx (откат)..."
 	$SUDO tar -C /etc/nginx -xf "$SNAPSHOT_DIR/nginx-config.tar"
+	# Снапшот снят до чистки дублей, поэтому откат возвращает и их: после untar
+	# на один порт снова два владельца, `nginx -t` красный (duplicate default
+	# server), HTTPS не поднимается. Чистка идемпотентна; в EXIT-ловушке её
+	# отказ не имеет права отменить восстановление, поэтому die внутри неё
+	# гасится, а не выходит из скрипта.
+	(
+		die() { warn "чистка дублей при откате: $*"; exit 0; }
+		cleanup_stale_nginx_configs
+	) || true
 	if $SUDO nginx -t >/dev/null 2>&1; then
 		if [ -f "$SNAPSHOT_DIR/nginx-was-active" ]; then
 			$SUDO systemctl enable nginx >/dev/null 2>&1 || true
 		fi
+		$SUDO systemctl reset-failed nginx >/dev/null 2>&1 || true
 		$SUDO systemctl restart nginx >/dev/null 2>&1 || true
 		info "Конфигурация nginx восстановлена."
 	else
@@ -195,7 +217,6 @@ EOF
 		$SUDO rm -f /usr/sbin/policy-rc.d
 	fi
 	$SUDO rm -f /etc/nginx/sites-enabled/default /etc/nginx/sites-available/default
-	$SUDO systemctl stop nginx >/dev/null 2>&1 || true
 }
 
 ensure_openssl() {
@@ -241,8 +262,7 @@ start_nginx_http_bootstrap() {
 	host="$1"
 	write_nginx_http_bootstrap_config "$host"
 	$SUDO nginx -t || die "nginx: конфигурация не прошла проверку"
-	$SUDO systemctl enable --now nginx
-	$SUDO systemctl restart nginx
+	start_nginx_unit || die "не удалось запустить nginx"
 }
 
 require_hub_files() {
@@ -532,8 +552,7 @@ EOF
 	$SUDO nginx -t || die "nginx: конфигурация не прошла проверку"
 	$SUDO systemctl daemon-reload || die "systemd: не удалось перечитать службы"
 	$SUDO systemctl restart owrt-remote || die "не удалось перезапустить Hub"
-	$SUDO systemctl enable --now nginx || die "не удалось запустить nginx"
-	$SUDO systemctl restart nginx || die "не удалось перезапустить nginx"
+	start_nginx_unit || die "не удалось перезапустить nginx"
 }
 
 check_https() {
@@ -631,8 +650,7 @@ main() {
 	if has_working_https_vhost; then
 		info "Действующий HTTPS-vhost найден; сохраняю его до получения сертификата."
 		$SUDO nginx -t || die "nginx: действующая конфигурация не проходит проверку"
-		$SUDO systemctl enable --now nginx >/dev/null 2>&1 || true
-		$SUDO systemctl restart nginx || die "не удалось перезапустить nginx с действующей конфигурацией"
+		start_nginx_unit || die "не удалось перезапустить nginx с действующей конфигурацией"
 	else
 		start_nginx_http_bootstrap "$host"
 	fi

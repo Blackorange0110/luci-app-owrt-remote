@@ -95,8 +95,17 @@ xray_binary_path() {
 # ---- 1. hub.env: единый источник правды ------------------------------------
 load_env_file() {
 	[ -r "$HUB_ENV" ] || return 0
+	# Явное окружение сильнее файла. Иначе hub.env прошлой установки перетирает
+	# переданное значение: на живой VM `OWRT_REMOTE_TLS_MODE=sni-mux` в
+	# окружении превращался в managed из файла, пережившего удаление
+	# (VM-ACCEPT D7). `export -p` печатает значения в кавычках POSIX-шелла,
+	# поэтому повторное применение безопасно и для паролей со спецсимволами.
+	explicit="$(export -p 2>/dev/null |
+		grep -E ' (OWRT_REMOTE_[A-Za-z0-9_]*|HUB_[A-Za-z0-9_]*|AUTO_HTTPS|RESET_LOGIN)=' || true)"
 	# shellcheck disable=SC1090
 	. "$HUB_ENV"
+	[ -n "$explicit" ] || return 0
+	eval "$explicit"
 }
 
 apply_mode_defaults() {
@@ -105,6 +114,14 @@ apply_mode_defaults() {
 	# без env `preflight` и `HUB_CONFIRM=1 install` падали на первом же чтении
 	# с «OWRT_REMOTE_TLS_MODE: parameter not set» (VM-ACCEPT D1).
 	OWRT_REMOTE_TLS_MODE="${OWRT_REMOTE_TLS_MODE:-managed}"
+	# Порты TLS-терминатора панели и камуфляжа Reality присваиваются тоже здесь,
+	# до выбора режима: enable_https() передаёт их в enable-https.sh без `:-` во
+	# всех режимах, а дефолт стоял только в ветке sni-mux. На чистой VM
+	# `install` с дефолтным managed падал на
+	# «OWRT_REMOTE_PANEL_TLS_PORT: parameter not set» уже на шаге HTTPS и
+	# оставлял установку наполовину: Hub жив, nginx не поставлен (VM-ACCEPT D3).
+	OWRT_REMOTE_PANEL_TLS_PORT="${OWRT_REMOTE_PANEL_TLS_PORT:-8444}"
+	OWRT_REMOTE_REALITY_CAMO_PORT="${OWRT_REMOTE_REALITY_CAMO_PORT:-9443}"
 	# Дефолты подставляются по выбранному режиму, а не одним числом (ТЗ §5.5).
 	case "$OWRT_REMOTE_TLS_MODE" in
 		managed)
@@ -118,8 +135,6 @@ apply_mode_defaults() {
 			OWRT_REMOTE_VLESS_PUBLIC_PORT="${OWRT_REMOTE_VLESS_PUBLIC_PORT:-443}"
 			OWRT_REMOTE_HTTP_PORT="${OWRT_REMOTE_HTTP_PORT:-80}"
 			OWRT_REMOTE_HTTPS_PORT="${OWRT_REMOTE_HTTPS_PORT:-443}"
-			OWRT_REMOTE_PANEL_TLS_PORT="${OWRT_REMOTE_PANEL_TLS_PORT:-8444}"
-			OWRT_REMOTE_REALITY_CAMO_PORT="${OWRT_REMOTE_REALITY_CAMO_PORT:-9443}"
 			OWRT_REMOTE_REALITY_TARGET="${OWRT_REMOTE_REALITY_TARGET:-127.0.0.1:$OWRT_REMOTE_REALITY_CAMO_PORT}"
 			;;
 		external)
@@ -308,16 +323,38 @@ take_over_foreign_xray_unit() {
 	# Официальный установщик XTLS ставит и запускает свой xray.service со своим
 	# /usr/local/etc/xray/config.json. Наш owrt-remote-xray запускает тот же
 	# бинарник с нашим конфигом: два менеджера одного бинарника конкурируют за
-	# порты и за /usr/local/etc/xray. Чужой юнит отключаю и маскирую, файл
-	# остаётся на месте (вернуть: systemctl unmask xray).
+	# порты и за /usr/local/etc/xray. Чужой юнит отключаю и маскирую; файл
+	# остаётся, процедура возврата печатается в выводе.
 	[ "$OWRT_REMOTE_XRAY_MODE" = "managed" ] || return 0
 	command -v systemctl >/dev/null 2>&1 || return 0
 	systemctl cat xray.service >/dev/null 2>&1 || return 0
 	$SUDO systemctl disable --now xray >/dev/null 2>&1 || true
-	if $SUDO systemctl mask xray >/dev/null 2>&1; then
-		info "Штатный xray.service официального установщика отключён и замаскирован: Xray управляет только ${OWRT_REMOTE_XRAY_SERVICE}. Вернуть: sudo systemctl unmask xray"
+	unit="/etc/systemd/system/xray.service"
+	backup="/etc/owrt-remote/xray.service.foreign"
+	$SUDO mkdir -p /etc/owrt-remote
+	# `systemctl mask` отказывается маскировать, когда файл юнита уже лежит в
+	# /etc/systemd/system (официальный установщик кладёт туда обычный файл):
+	# «Failed to mask unit: File ... already exists». Поэтому маскируем сами —
+	# симлинком на /dev/null, ровно как это делает systemctl. Оригинал
+	# сохраняем: без копии вернуть файл нечем, `systemctl unmask` удаляет
+	# только симлинк. У пакетного юнита (симлинк в /lib/systemd/system) копия
+	# не нужна: файл восстанавливается из пакета.
+	if [ -f "$unit" ] && [ ! -L "$unit" ]; then
+		$SUDO cp -f "$unit" "$backup" || warn "не смог сохранить оригинал $unit в $backup"
+		$SUDO chmod 644 "$backup" >/dev/null 2>&1 || true
+	fi
+	# Успех проверяется по факту: маской считается только линк на /dev/null.
+	if $SUDO ln -sf /dev/null "$unit" 2>/dev/null && [ -L "$unit" ] &&
+		[ "$(readlink "$unit" 2>/dev/null)" = "/dev/null" ]; then
+		$SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+		info "Штатный xray.service официального установщика отключён и замаскирован: Xray управляет только ${OWRT_REMOTE_XRAY_SERVICE}."
+		if [ -f "$backup" ]; then
+			info "Вернуть штатный юнит: sudo rm -f $unit && sudo cp $backup $unit && sudo systemctl daemon-reload && sudo systemctl enable --now xray"
+		else
+			info "Вернуть штатный юнит: sudo rm -f $unit && sudo systemctl daemon-reload && sudo systemctl enable --now xray"
+		fi
 	else
-		warn "не смог замаскировать xray.service: два юнита Xray могут конкурировать за конфиг и порты"
+		warn "не смог замаскировать xray.service ($unit): два юнита Xray могут конкурировать за конфиг и порты"
 	fi
 }
 
@@ -591,10 +628,27 @@ generate_reality_keys() {
 	[ -n "$bin" ] || die "для Reality нужен бинарник Xray (xray x25519)"
 	if [ -z "${OWRT_REMOTE_REALITY_PRIVATE_KEY:-}" ] || [ -z "${OWRT_REMOTE_REALITY_PUBLIC_KEY:-}" ]; then
 		info "Генерирую пару ключей Reality (xray x25519)..."
-		pair="$($SUDO "$bin" x25519 2>/dev/null || true)"
-		OWRT_REMOTE_REALITY_PRIVATE_KEY="$(printf '%s\n' "$pair" | sed -n 's/^Private key: //p')"
-		OWRT_REMOTE_REALITY_PUBLIC_KEY="$(printf '%s\n' "$pair" | sed -n 's/^Public key: //p')"
-		[ -n "$OWRT_REMOTE_REALITY_PUBLIC_KEY" ] || die "не удалось сгенерировать Reality-ключи"
+		# stderr не глотаем (раньше причина отказа исчезала), но сам вывод
+		# x25519 в лог не идёт: там приватный ключ.
+		err_file="$(mktemp 2>/dev/null || printf '%s' /tmp/owrt-x25519.$$)"
+		pair="$($SUDO "$bin" x25519 2>"$err_file" || true)"
+		# Xray 26.x печатает «PrivateKey:» и «Password (PublicKey):», прежние
+		# версии — «Private key:» / «Public key:». Оба формата принимаются:
+		# иначе ключи оставались пустыми при живом x25519 (VM-ACCEPT D8).
+		OWRT_REMOTE_REALITY_PRIVATE_KEY="$(printf '%s\n' "$pair" |
+			sed -n -e 's/^Private[[:space:]]*[Kk]ey:[[:space:]]*//p')"
+		OWRT_REMOTE_REALITY_PUBLIC_KEY="$(printf '%s\n' "$pair" |
+			sed -n -e 's/^Public[[:space:]]*[Kk]ey:[[:space:]]*//p' \
+				-e 's/^Password (PublicKey):[[:space:]]*//p')"
+		if [ -z "$OWRT_REMOTE_REALITY_PRIVATE_KEY" ] || [ -z "$OWRT_REMOTE_REALITY_PUBLIC_KEY" ]; then
+			if [ -s "$err_file" ]; then
+				warn "xray x25519 (stderr):"
+				sed -n '1,5p' "$err_file" >&2 || true
+			fi
+			rm -f "$err_file" 2>/dev/null || true
+			die "не удалось сгенерировать Reality-ключи: разбор вывода xray x25519 дал пустые ключи (см. stderr выше)"
+		fi
+		rm -f "$err_file" 2>/dev/null || true
 	fi
 	[ -n "${OWRT_REMOTE_REALITY_SHORT_ID:-}" ] || OWRT_REMOTE_REALITY_SHORT_ID="$(openssl rand -hex 8)"
 	OWRT_REMOTE_REALITY_SNI="${OWRT_REMOTE_REALITY_SNI:-$OWRT_REMOTE_CAMO_DOMAIN}"
@@ -940,8 +994,23 @@ print_result() {
 	info "Режим TLS: ${OWRT_REMOTE_TLS_MODE}"
 	info "Конфиг:    $HUB_ENV"
 	case "${OWRT_REMOTE_TLS_MODE}" in
-		managed)   info "Панель: https://${OWRT_REMOTE_DOMAIN}/" ;;
-		sni-mux)   info "Панель: https://${OWRT_REMOTE_DOMAIN}/  (камуфляж: ${OWRT_REMOTE_CAMO_DOMAIN})" ;;
+		managed)
+			# HTTPS обещаем только когда он действительно включён: при
+			# AUTO_HTTPS=0 или сбое enable-https.sh установщик раньше печатал
+			# https:// для панели, которой по HTTPS нет (VM-ACCEPT D10).
+			if [ "${HTTPS_OK:-0}" = "1" ]; then
+				info "Панель: https://${OWRT_REMOTE_DOMAIN}/"
+			else
+				info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/ (HTTPS не включён)"
+			fi
+			;;
+		sni-mux)
+			if [ "${HTTPS_OK:-0}" = "1" ]; then
+				info "Панель: https://${OWRT_REMOTE_DOMAIN}/  (камуфляж: ${OWRT_REMOTE_CAMO_DOMAIN})"
+			else
+				info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/ (HTTPS не включён, камуфляж не поднят)"
+			fi
+			;;
 		external)  info "Панель: через ваш reverse-proxy -> http://127.0.0.1:${OWRT_REMOTE_PORT}" ;;
 		none)      info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/" ;;
 	esac
@@ -1014,13 +1083,17 @@ do_install() {
 	load_env_file
 	configure_wizard
 	preflight
-	[ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ] && generate_reality_keys
-	write_hub_env
 	install_packages
 	need_cmd curl
 	need_cmd wget
 	need_cmd python3
+	# Порядок: Xray ставится ДО генерации Reality-ключей (ключи делает сам
+	# `xray x25519`; на чистой VM генерация шла раньше установки и sni-mux
+	# падал с «для Reality нужен бинарник Xray», VM-ACCEPT D6), а hub.env
+	# пишется строго после генерации, иначе ключи не попадут в файл.
 	install_xray
+	[ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ] && generate_reality_keys
+	write_hub_env
 	install_files
 	install_python_deps
 	install_xray_service

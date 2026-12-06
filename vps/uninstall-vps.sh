@@ -48,11 +48,31 @@ remove_xray_binary() {
 	$SUDO bash -c "$(curl -fsSL "$XRAY_REMOVE_SCRIPT_URL")" @ remove >/dev/null 2>&1 || true
 }
 
+# Установщик маскирует чужой xray.service симлинком на /dev/null, а оригинал
+# кладёт копией в /etc/owrt-remote (D4). Каталог сейчас будет удалён целиком,
+# поэтому копию возвращаем на место до rm -rf: иначе маска останется, а
+# возвращать будет нечего (`systemctl unmask` удаляет только линк).
+restore_foreign_xray_unit() {
+	unit="/etc/systemd/system/xray.service"
+	backup="/etc/owrt-remote/xray.service.foreign"
+	[ -s "$backup" ] || return 0
+	if [ -L "$unit" ] && [ "$(readlink "$unit" 2>/dev/null)" = "/dev/null" ]; then
+		$SUDO rm -f "$unit" || { warn "не смог снять маску с $unit"; return 0; }
+		$SUDO cp -f "$backup" "$unit" || { warn "не смог вернуть $unit из $backup"; return 0; }
+		$SUDO chmod 644 "$unit" >/dev/null 2>&1 || true
+		info "Возвращён прежний xray.service официального установщика (копия: $backup)."
+		info "  Автозапуск: sudo systemctl daemon-reload && sudo systemctl enable --now xray"
+	else
+		info "Прежний xray.service не был замаскирован — восстановление не требуется."
+	fi
+}
+
 main() {
 	info "Удаляю $APP_NAME с VPS..."
 
 	stop_service owrt-remote
 	stop_service owrt-remote-xray
+	restore_foreign_xray_unit
 
 	$SUDO rm -f /etc/systemd/system/owrt-remote.service
 	$SUDO rm -f /etc/systemd/system/owrt-remote-xray.service
@@ -71,6 +91,10 @@ main() {
 	$SUDO rm -f /etc/nginx/sites-available/owrt-remote
 	$SUDO rm -rf /opt/owrt-remote
 	$SUDO rm -f /etc/xray/owrt-remote.json
+	# hub.env переживал удаление и потом перетирал явное окружение следующей
+	# установки (на живой VM переданный sni-mux превращался в managed из
+	# файла). Остатки Hub в /etc/owrt-remote удаляются целиком.
+	$SUDO rm -rf /etc/owrt-remote
 
 	if [ "$PURGE" = "1" ]; then
 		$SUDO rm -rf "$STATE_DIR"
@@ -105,6 +129,7 @@ main() {
 	info "  /etc/nginx/modules-enabled/99-owrt-remote-stream.conf"
 	info "  /etc/nginx/sites-enabled/owrt-remote"
 	info "  /etc/nginx/sites-available/owrt-remote"
+	info "  /etc/owrt-remote (hub.env)"
 	info "  /etc/xray/owrt-remote.json"
 	if [ "$PURGE" = "1" ]; then
 		info "  $STATE_DIR"
