@@ -461,103 +461,6 @@ render_unauthorized() {
 EOF
 }
 
-render_donate_page() {
-	local key
-	key="$(param key)"
-	http_html
-	cat <<EOF
-<!doctype html>
-<html lang="ru" data-hub-shared-effects="1">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- BEGIN SHARED HUB BRAND ICONS -->
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDggMTA4Ij4KPHJlY3Qgd2lkdGg9IjEwOCIgaGVpZ2h0PSIxMDgiIHJ4PSIzMCIgZmlsbD0iI2M1ZWQzNCIvPgo8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgxOC41NjI1IDE4LjU2MjUpIHNjYWxlKDIuOTUzMTI1KSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMGQwZTEwIiBzdHJva2Utd2lkdGg9IjEuNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4KPGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iOSIvPjxwYXRoIGQ9Ik04IDE0TDEyIDVWMTFIMTZMMTIgMTlWMTRaIi8+CjwvZz48L3N2Zz4K">
-<link rel="apple-touch-icon" sizes="180x180" href="data:image/png;base64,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">
-<meta name="apple-mobile-web-app-title" content="OWRT Hub">
-<!-- END SHARED HUB BRAND ICONS -->
-<meta name="referrer" content="no-referrer">
-<meta name="owrt-remote-ui-version" content="$OWRT_REMOTE_UI_VERSION">
-<title>Поддержать разработку — OWRT Hub v201</title>
-<script>
-try {
-  const design = localStorage.getItem('owrtRemote:hubDesign');
-  document.documentElement.dataset.hubDesign = ['winter', 'lite'].includes(design) ? design : 'default';
-} catch (error) { document.documentElement.dataset.hubDesign = 'default'; }
-</script>
-<style>
-:root{color-scheme:dark;--bg:#0b0b0c;--panel:#111113;--panel2:#19191d;--text:#f5f5f7;--muted:#9999a6;--line:#2b2b32;--blue:#165895;--cyan:#5eaeff}
-:root[data-hub-design="winter"]{--bg:#061426;--panel:#0c2238;--panel2:#16324b;--text:#ecf9ff;--muted:#a9c9dd;--line:#31516a;--blue:#036b99;--cyan:#7dd3fc}
-:root[data-hub-design="lite"]{--bg:#0f172a;--panel:#182235;--panel2:#253247;--text:#f1f5f9;--muted:#bac7d8;--line:#42516a;--blue:#315b9b;--cyan:#93c5fd}
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:24px;color:var(--text);background:var(--bg);font:550 12px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.donateCard{position:relative;z-index:1;width:min(100%,560px);padding:30px;border:1px solid var(--line);border-radius:22px;background:var(--panel);box-shadow:0 20px 60px #0004;text-align:center}
-.donateLinks{display:grid;gap:10px;margin-bottom:22px}
-.donateLinkCard{display:grid;justify-items:center;gap:3px;padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);color:var(--text);text-decoration:none;overflow-wrap:anywhere;text-align:center;transition:border-color .15s ease,background .15s ease}
-.donateLinkCard:hover{border-color:var(--cyan)}
-.donateLinkCard:focus-visible,.donateBack:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
-.donateLinkCard strong{font-size:13px}
-.donateLinkCard span{color:var(--muted);font-size:13px}
-.donateMessage p{margin:0 0 12px}
-.donateMessage p:last-child{margin-bottom:0}
-.donatePaymentBlock{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
-.donatePaymentBrands{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}
-.donatePaymentBrand{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:26px;color:var(--text);font-size:11px;font-weight:800;line-height:1.2;white-space:nowrap}
-.donatePaymentBrand svg{display:block;flex:none}
-.paymentSber{color:#36b65c}.paymentAlfa{color:#ef5045;font-size:10px}
-.paymentVtb,.paymentTbank{font-weight:900}
-@media(max-width:400px){.donatePaymentBrands{gap:9px}.donatePaymentBrand{gap:4px;font-size:10px}.paymentAlfa{font-size:9px}}
-.donateFooter{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);text-align:center}
-.donateBack{color:var(--muted);font-size:13px;text-underline-offset:4px}
-@media(max-width:600px){body{padding:12px}.donateCard{padding:22px 18px;border-radius:18px}}
-body :is(a,p,span,strong){font-family:inherit;font-size:12px;font-weight:550}
-.seasonalFx{position:fixed;inset:0;display:block;width:100vw;height:100vh;z-index:0;pointer-events:none;opacity:.9;mix-blend-mode:screen}
-.seasonalFx[hidden]{display:none!important}
-html[data-hub-design="lite"] *,html[data-hub-design="lite"] *::before,html[data-hub-design="lite"] *::after{animation:none!important;transition:none!important;box-shadow:none!important;backdrop-filter:none!important}
-/* BEGIN SHARED HUB PALETTE */
-/* One default palette for every Hub page and the router companion panel. */
-:root{--red:#ff3030}
-.brandSeal{background:none!important;border:0!important;box-shadow:none!important}
-.brandSeal:before,.brandSeal:after{display:none!important}
-.brandSeal svg{width:56px!important;height:56px!important;filter:none!important}
-:root[data-hub-design="default"]{
- --bg:#0d0e10;--panel:#15171a;--panel2:#1a1d21;--text:#e8eaed;--muted:#9097a2;
- --line:#292d33;--cyan:#c5ed34;--blue:#73b6ff;--green:#49cbb1;--red:#ff3030;
- --amber:#e8ba66;--purple:#ac94eb;--teal:#49cbb1;--code:#1a1d21;
- --term-selection:#39432c;--scroll-thumb:#555c67;--grid:transparent;
-}
-/* END SHARED HUB PALETTE */
-</style>
-</head>
-<body class="routerDonatePage">
-<canvas class="seasonalFx" id="seasonalFx" aria-hidden="true" hidden></canvas>
-<main class="panel donateCard" aria-label="Поддержать разработку">
-  <div class="donateLinks">
-    <a class="donateLinkCard" href="https://donate.zks95.ugnss.ru" target="_blank" rel="noopener noreferrer"><strong>Основная ссылка:</strong><span>https://donate.zks95.ugnss.ru</span></a>
-    <a class="donateLinkCard" href="https://donate.zks95.ugnss.ru:8443" target="_blank" rel="noopener noreferrer"><strong>Резервная ссылка:</strong><span>https://donate.zks95.ugnss.ru:8443</span></a>
-  </div>
-  <div class="donateMessage">
-    <p><strong>Буду искренне благодарен за любой донат!</strong></p>
-    <p>Совершенно не важно, какая сумма - важна ваша поддержка. Даже небольшой вклад помогает развивать проект и двигаться дальше.</p>
-    <p>Спасибо каждому, кто рядом! Всех обнял! 🤝🚀</p>
-  </div>
-  <div class="donatePaymentBlock">
-  <div class="donatePaymentBrands" role="img" aria-label="Логотипы: СБП, Сбер, Альфа-Банк, ВТБ, Т-Банк">
-    <span class="donatePaymentBrand paymentSbp"><svg width="23" height="24" viewBox="0 0 24 26" aria-hidden="true" focusable="false"><path fill="#5b57a2" d="M1 1l7 4v8L1 17z"/><path fill="#0d90cd" d="M1 1l7 12H1z"/><path fill="#e5234e" d="M8 5l7 4-7 4z"/><path fill="#f9b229" d="M15 9l8 4-8 4-7-4z"/><path fill="#72b22c" d="M8 13l7 4-7 4z"/><path fill="#00743e" d="M1 17l7-4v8l-7 4z"/><path fill="#0d90cd" d="M8 21l7-4v4l-7 4z"/></svg><span>СБП</span></span>
-    <span class="donatePaymentBrand paymentSber"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 10a9 9 0 1 1-6.4-6.7" fill="none" stroke="#21a038" stroke-width="2.5" stroke-linecap="round"/><path d="M7 10.5l4.2 3.2L21 6.2" fill="none" stroke="#21a038" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>СБЕР</span></span>
-    <span class="donatePaymentBrand paymentAlfa"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="24" height="24" rx="2" fill="#ef3124"/><path fill="#fff" d="M10.3 4h3.4l4.5 13h-3.5l-.8-2.6h-4L9.1 17H5.8zm.4 7.8h2.4L12 7.5zM6 19h12v2H6z"/></svg><span>Альфа Банк</span></span>
-    <span class="donatePaymentBrand paymentVtb"><svg width="21" height="20" viewBox="0 0 24 20" aria-hidden="true" focusable="false"><path fill="#3980d9" d="M6 2h18l-2 4H4zM3 8h18l-2 4H1zM2 14h15l-2 4H0z"/></svg><span>ВТБ</span></span>
-    <span class="donatePaymentBrand paymentTbank"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="24" height="24" rx="3" fill="#ffdd2d"/><path fill="#1b1b1b" d="M5 5h14v5h-4.5v10h-5V10H5z"/></svg><span>Т-БАНК</span></span>
-  </div>
-</div>
-  <footer class="donateFooter"><a class="donateBack" href="?key=$(h "$key")">Вернуться в панель роутера</a></footer>
-</main>
-<script src="/luci-static/resources/owrt_remote_effects.js?v=$OWRT_REMOTE_UI_VERSION"></script>
-</body>
-</html>
-EOF
-}
-
 render_page() {
 	local key router_id router_name hub_url service_state service_tone xray_state xray_tone enabled_checked status_text
 	local vps_host_auto_checked wan_direct_checked
@@ -693,7 +596,6 @@ body.routerShell{--router-layout-max:1360px;background:var(--bg);background-imag
 .routerShell .routerNavItem{display:flex;align-items:center;justify-content:flex-start;gap:8px;width:100%;min-width:0;min-height:34px;padding:6px 9px;margin:2px 0;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);text-decoration:none;box-shadow:none;text-align:left;white-space:normal;cursor:pointer}
 .routerNavItem>span:last-child{min-width:0;overflow-wrap:anywhere}.routerNavIcon{width:16px;display:grid;place-items:center;flex:none}
 .routerShell .routerNavItem:hover,.routerShell .routerNavItem.is-active{background:var(--panel2);color:var(--text);border-color:var(--line)}
-.routerShell .routerDonate{color:var(--amber)}.routerNavCaption{color:var(--muted);margin:14px 9px 8px;text-transform:uppercase}
 .routerSidebarFooter{flex-shrink:0;border-top:1px solid var(--line);padding:9px 8px 0;color:var(--muted)}.routerSidebarFooter>strong,.routerSidebarFooter>small{display:block;overflow-wrap:anywhere;margin-top:6px}.routerSidebarFooter>small{margin-top:2px}
 .routerAgentState{display:flex;align-items:center;gap:6px;color:var(--text)}.routerAgentState .dot{width:6px;height:6px;flex:none}
 .routerTopbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;min-height:60px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
@@ -857,9 +759,6 @@ html[data-hub-design="lite"] .routerShell .routerFlow{display:none}
       <button class="routerNavItem routerEffectsToggle" id="routerEffectsToggle" type="button" aria-expanded="false" aria-controls="routerEffectsPanel" data-open="false"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 1 0 0 18h2a2 2 0 0 0 0-4h-1a2 2 0 0 1 0-4h3a5 5 0 0 0 0-10z"/><path d="M6 10h.01M9 6h.01M14 6h.01"/></svg></span><span>Дизайн и эффекты</span></button>
       <a class="routerNavItem" href="/cgi-bin/luci/admin/services"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3h7v7m0-7L10 14M10 3H4a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-6"/></svg></span><span>Службы OpenWrt</span></a>
     </div></details>
-    <div class="routerNavCaption">Сообщество</div>
-    <a class="routerNavItem" href="https://t.me/+LZDsQJhUfcNhYWEy" target="_blank" rel="noopener noreferrer"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M21 11a8 8 0 0 1-8 8H7l-5 3V10a8 8 0 0 1 8-8h3a8 8 0 0 1 8 9z"/></svg></span><span>NetHaven · чат</span></a>
-    <a class="routerNavItem routerDonate" href="?key=$(h "$key")&amp;action=donate" target="_blank" rel="noopener noreferrer"><span class="routerNavIcon" aria-hidden="true"><svg class="routerIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg></span><span>Поддержать разработку</span></a>
   </nav>
   <div class="routerSidebarFooter"><span class="routerAgentState"><i class="dot $service_tone"></i>$(h "$status_text")</span><strong>$(h "$router_name")</strong><small>Router ID: $(h "$router_id")</small></div>
 </aside>
@@ -1207,9 +1106,6 @@ if [ "$action" = wan_check ]; then
     exit 0
 fi
 
-case "$action" in
-	donate) render_donate_page; exit 0 ;;
-esac
 
 
 if [ "$action" = "download_config" ]; then

@@ -78,8 +78,7 @@ public final class NativeSettingsActivity extends Activity {
               "routerUpdates",
               "vpsXray",
               "addRouter",
-              "about",
-              "donate")
+              "about")
           .contains(selected)) throw new IllegalArgumentException("Unknown settings page");
       tool = selected;
       URI origin =
@@ -169,8 +168,6 @@ public final class NativeSettingsActivity extends Activity {
         return "Обновление роутеров";
       case "addRouter":
         return "Добавить роутер";
-      case "donate":
-        return "Поддержать разработку";
       default:
         return "О приложении";
     }
@@ -344,9 +341,6 @@ public final class NativeSettingsActivity extends Activity {
               snapshot = data;
               renderAddRouter();
             });
-        break;
-      case "donate":
-        renderDonate();
         break;
       default:
         request(api::capabilities, this::renderAbout);
@@ -1384,64 +1378,6 @@ public final class NativeSettingsActivity extends Activity {
         () -> external("https://github.com/Blackorange0110/luci-app-owrt-remote"));
   }
 
-  private void renderDonate() {
-    reset();
-    LinearLayout card = ui.card();
-    card.setGravity(android.view.Gravity.CENTER);
-    card.addView(ui.iconBadge("crown", ui.AMBER));
-    card.addView(ui.spacer(18));
-    card.addView(ui.text("Буду искренне благодарен за любой донат!", 18, true));
-    card.addView(ui.spacer(12));
-    card.addView(
-        ui.body(
-            "Совершенно не важно, какая сумма — важна ваша поддержка. Даже небольшой вклад помогает"
-                + " развивать проект и двигаться дальше."));
-    card.addView(ui.spacer(12));
-    card.addView(ui.body("Спасибо каждому, кто рядом! Всех обнял! 🤝🚀"));
-    card.addView(ui.spacer(18));
-    card.addView(
-        ui.button(
-            "Основная ссылка\ndonate.zks95.ugnss.ru",
-            NativeUi.Style.PRIMARY,
-            () -> external("https://donate.zks95.ugnss.ru")));
-    card.addView(ui.spacer(10));
-    card.addView(
-        ui.button(
-            "Резервная ссылка\ndonate.zks95.ugnss.ru:8443",
-            NativeUi.Style.SECONDARY,
-            () -> external("https://donate.zks95.ugnss.ru:8443")));
-    card.addView(ui.spacer(20));
-    card.addView(ui.compactDivider());
-    card.addView(ui.spacer(14));
-    String[] names = {"СБП", "СБЕР", "Альфа Банк", "ВТБ", "Т-БАНК"};
-    int[] marks = {
-      R.drawable.bank_sbp,
-      R.drawable.bank_sber,
-      R.drawable.bank_alfa,
-      R.drawable.bank_vtb,
-      R.drawable.bank_tbank
-    };
-    LinearLayout banks = ui.row();
-    banks.setTag("support-banks");
-    banks.setGravity(android.view.Gravity.CENTER);
-    for (int i = 0; i < names.length; i++) {
-      LinearLayout brand = ui.column();
-      brand.setGravity(android.view.Gravity.CENTER);
-      brand.setPadding(ui.dp(2), ui.dp(6), ui.dp(2), ui.dp(6));
-      android.widget.ImageView mark = new android.widget.ImageView(this);
-      mark.setImageResource(marks[i]);
-      mark.setContentDescription(names[i]);
-      brand.addView(mark, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
-      TextView bankName = ui.text(i == 2 ? "Альфа" : names[i], 11, true);
-      bankName.setMaxLines(1);
-      bankName.setAutoSizeTextTypeUniformWithConfiguration(8, 11, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-      brand.addView(ui.spacer(5));
-      brand.addView(bankName, new LinearLayout.LayoutParams(-1, ui.dp(20)));
-      banks.addView(brand, new LinearLayout.LayoutParams(0, -1, 1));
-    }
-    card.addView(banks);
-    add(card);
-  }
 
   private void external(String url) {
     try {

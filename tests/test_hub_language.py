@@ -7,7 +7,7 @@ from tests.hub_http_fixture import HubHttpFixture, hub, ROOT
 
 class LanguageHttpTests(HubHttpFixture):
     def test_all_owned_html_has_local_assets_including_strict_file_manager_page(self):
-        for route in ['/', '/file-manager/main/', '/router-updates/', '/router/main/xray-control', '/router/main/notes', '/donate/']:
+        for route in ['/', '/file-manager/main/', '/router-updates/', '/router/main/xray-control', '/router/main/notes']:
             with self.subTest(route=route):
                 body,headers=self.request(route)
                 self.assertEqual(body.count(b'data-hub-language-assets'),1)
