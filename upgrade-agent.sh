@@ -1,134 +1,54 @@
 #!/bin/sh
 # =============================================================================
-# OWRT Remote — миграция роутера со старой версии на 2.0.1-beta.
+# OWRT Remote — этот файл больше НЕ выполняет переход v125 → 126.
 #
-#   Запускать на роутере OpenWrt под root. Скрипт НЕ трогает конфигурацию
-#   (/etc/config/owrtremote), ключ панели (/etc/owrt-remote/web.key) и
-#   остановочный маркер Xray (/etc/owrt-remote/control/stopped) — он только
-#   обновляет файлы агента и переключает источник self-update на публичный
-#   репозиторий Blackorange0110.
+#   Почему: подписанное дерево, на которое опирался ручной переход, существует
+#   только в истории апстрима. Закреплённый коммит
+#   43bf34af2901addce2a16023fa83287f55d160e5 недостижим в
+#   Blackorange0110/luci-app-owrt-remote (raw отдаёт 404, коммит не является
+#   предком origin/main). Автоматика в таком виде либо падала бы на 404, либо
+#   тянула чужой репозиторий — поэтому она снята.
 #
-#   Перед заменой делает резервную копию в /etc/owrt-remote/backup/.
+#   Что делает этот файл: объясняет, как выполнить разовую миграцию, и выходит с
+#   кодом 2. Он не делает сетевых запросов, ничего не скачивает, не пишет в
+#   /etc и не меняет файлы панели. Отказ намеренный (fail-closed).
 #
-#   Запуск (файлы качаются с публичного репозитория):
-#     sh upgrade-agent.sh
-#
-#   Или с явным базовым URL:
-#     OWRT_INSTALL_BASE=https://... sh upgrade-agent.sh
+#   Инструкция: docs/LEGACY-125-MIGRATION.md
 # =============================================================================
 
 set -eu
 
-OWRT_INSTALL_BASE="${OWRT_INSTALL_BASE:-https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main}"
+ROOT="${OWRT_PANEL_ROOT:-/}"
 
-log()  { printf '%s\n' "$*"; }
-warn() { printf '[warn] %s\n' "$*" >&2; }
-die()  { printf '[error] %s\n' "$*" >&2; exit 1; }
+log() { printf '[owrt-v125] %s\n' "$1" >&2; }
 
-# ---- 1. Проверки -----------------------------------------------------------
-[ "$(id -u)" = 0 ] || die "запускай под root"
-[ -r /etc/openwrt_release ] || die "это не OpenWrt: /etc/openwrt_release не найден"
-command -v uci >/dev/null 2>&1 || die "не найден uci"
-command -v curl >/dev/null 2>&1 || die "не найден curl (установи пакет curl)"
-[ -x /usr/sbin/owrt-remote ] || warn "агент /usr/sbin/owrt-remote не найден — обновление продолжит установку файлов"
-
-log "== OWRT Remote: миграция на 2.0.1-beta =="
-log "install_base: $OWRT_INSTALL_BASE"
-
-# ---- 2. Резервная копия текущих файлов -------------------------------------
-STAMP="$(date +%Y%m%dT%H%M%S)"
-BACKUP="/etc/owrt-remote/backup/pre-upgrade-$STAMP"
-mkdir -p "$BACKUP"
-log "-- резервная копия: $BACKUP --"
-# Конфиг и ключи копируем, но при замене не трогаем — только для отката.
-cp -p /etc/config/owrtremote "$BACKUP/owrtremote.conf" 2>/dev/null || true
-cp -p /etc/owrt-remote/web.key "$BACKUP/web.key" 2>/dev/null || true
-while IFS='|' read -r _src dst _mode; do
-	case "$_src" in ''|'#'*) continue ;; esac
-	if [ -f "$dst" ]; then
-		mkdir -p "$BACKUP/files/$(dirname "$dst")"
-		cp -p "$dst" "$BACKUP/files/$dst"
-	fi
-done <<'MANIFEST'
-files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
-files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
-files/etc/hotplug.d/iface/99-owrt-remote|/etc/hotplug.d/iface/99-owrt-remote|755
-files/etc/owrt-remote/xray-trusted-catalog|/etc/owrt-remote/xray-trusted-catalog|644
-files/etc/owrt-remote/xray-trusted-catalog.sig|/etc/owrt-remote/xray-trusted-catalog.sig|644
-files/etc/owrt-remote/xray-update-public-key.pem|/etc/owrt-remote/xray-update-public-key.pem|644
-files/usr/lib/owrt-remote/control.sh|/usr/lib/owrt-remote/control.sh|755
-files/usr/lib/owrt-remote/tachyon.sh|/usr/lib/owrt-remote/tachyon.sh|755
-files/usr/lib/owrt-remote/wan.sh|/usr/lib/owrt-remote/wan.sh|755
-files/usr/lib/owrt-remote/verify-xray.sh|/usr/lib/owrt-remote/verify-xray.sh|755
-files/usr/lib/owrt-remote/panel-download.sh|/usr/lib/owrt-remote/panel-download.sh|755
-files/usr/lib/owrt-remote/panel-update.sh|/usr/lib/owrt-remote/panel-update.sh|755
-files/usr/lib/owrt-remote/retire-logs.sh|/usr/lib/owrt-remote/retire-logs.sh|755
-files/usr/share/luci/menu.d/luci-app-owrt-remote.json|/usr/share/luci/menu.d/luci-app-owrt-remote.json|644
-files/usr/share/owrt-remote/panel-version|/usr/share/owrt-remote/panel-version|644
-files/usr/share/rpcd/acl.d/luci-app-owrt-remote.json|/usr/share/rpcd/acl.d/luci-app-owrt-remote.json|644
-files/www/cgi-bin/owrt-remote|/www/cgi-bin/owrt-remote|755
-files/www/luci-static/resources/owrt_remote_effects.js|/www/luci-static/resources/owrt_remote_effects.js|644
-files/www/luci-static/resources/owrt_remote_update.js|/www/luci-static/resources/owrt_remote_update.js|644
-files/www/luci-static/resources/view/owrt_remote.js|/www/luci-static/resources/view/owrt_remote.js|644
-MANIFEST
-
-# ---- 3. Загрузка и замена новых файлов -------------------------------------
-install_one() { # install_one <repo-path> <dest> <mode>
-	src="$1"; dst="$2"; mode="$3"
-	mkdir -p "$(dirname "$dst")"
-	log "  fetch $src"
-	tmp="$dst.tmp.$$"
-	curl -fsSL --retry 3 --retry-delay 2 -o "$tmp" "$OWRT_INSTALL_BASE/$src" \
-		|| die "не удалось скачать $OWRT_INSTALL_BASE/$src"
-	chmod "$mode" "$tmp"
-	mv -f "$tmp" "$dst"
-}
-
-log "-- загрузка файлов агента 2.0.1-beta --"
-while IFS='|' read -r src dst mode; do
-	case "$src" in ''|'#'*) continue ;; esac
-	install_one "$src" "$dst" "$mode"
-done <<'MANIFEST'
-files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
-files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
-files/etc/hotplug.d/iface/99-owrt-remote|/etc/hotplug.d/iface/99-owrt-remote|755
-files/etc/owrt-remote/xray-trusted-catalog|/etc/owrt-remote/xray-trusted-catalog|644
-files/etc/owrt-remote/xray-trusted-catalog.sig|/etc/owrt-remote/xray-trusted-catalog.sig|644
-files/etc/owrt-remote/xray-update-public-key.pem|/etc/owrt-remote/xray-update-public-key.pem|644
-files/usr/lib/owrt-remote/control.sh|/usr/lib/owrt-remote/control.sh|755
-files/usr/lib/owrt-remote/tachyon.sh|/usr/lib/owrt-remote/tachyon.sh|755
-files/usr/lib/owrt-remote/wan.sh|/usr/lib/owrt-remote/wan.sh|755
-files/usr/lib/owrt-remote/verify-xray.sh|/usr/lib/owrt-remote/verify-xray.sh|755
-files/usr/lib/owrt-remote/panel-download.sh|/usr/lib/owrt-remote/panel-download.sh|755
-files/usr/lib/owrt-remote/panel-update.sh|/usr/lib/owrt-remote/panel-update.sh|755
-files/usr/lib/owrt-remote/retire-logs.sh|/usr/lib/owrt-remote/retire-logs.sh|755
-files/usr/share/luci/menu.d/luci-app-owrt-remote.json|/usr/share/luci/menu.d/luci-app-owrt-remote.json|644
-files/usr/share/owrt-remote/panel-version|/usr/share/owrt-remote/panel-version|644
-files/usr/share/rpcd/acl.d/luci-app-owrt-remote.json|/usr/share/rpcd/acl.d/luci-app-owrt-remote.json|644
-files/www/cgi-bin/owrt-remote|/www/cgi-bin/owrt-remote|755
-files/www/luci-static/resources/owrt_remote_effects.js|/www/luci-static/resources/owrt_remote_effects.js|644
-files/www/luci-static/resources/owrt_remote_update.js|/www/luci-static/resources/owrt_remote_update.js|644
-files/www/luci-static/resources/view/owrt_remote.js|/www/luci-static/resources/view/owrt_remote.js|644
-MANIFEST
-
-# ---- 4. Подготовка Xray (новый подписанный каталог) ------------------------
-log "-- подготовка Xray --"
-owrt-remote prepare-xray || warn "prepare-xray не прошёл; Xray можно доставить позже из панели"
-
-# ---- 5. Перезапуск сервиса и проверка --------------------------------------
-log "-- перезапуск сервиса --"
-/etc/init.d/owrt-remote enable
-/etc/init.d/owrt-remote restart
-
-log "-- heartbeat --"
-if owrt-remote heartbeat; then
-	log "Heartbeat: OK; роутер на новой версии, источник обновления = Blackorange0110."
-else
-	warn "первый heartbeat не прошёл (проверь hub_url/token и сеть)"
+installed='неизвестно'
+if [ -s "$ROOT/usr/share/owrt-remote/panel-version" ]; then
+	installed="$(cat "$ROOT/usr/share/owrt-remote/panel-version")"
 fi
 
-log ""
-log "Миграция завершена."
-log "Версия: $(cat /usr/share/owrt-remote/panel-version 2>/dev/null || echo '?')"
-log "Резервная копия: $BACKUP"
-log "Откат вручную: восстановить файлы из $BACKUP/files и перезапустить /etc/init.d/owrt-remote"
+cat >&2 <<EOF
+[owrt-v125] ОТКАЗ: автоматический переход с v125 в этой ветке снят.
+[owrt-v125] Установленная ревизия панели: $installed
+[owrt-v125]
+[owrt-v125] Причина: закреплённое подписанное дерево
+[owrt-v125]   43bf34af2901addce2a16023fa83287f55d160e5
+[owrt-v125] есть только в истории апстрима. В Blackorange0110/luci-app-owrt-remote
+[owrt-v125] этого коммита нет (raw отдаёт 404), поэтому скрипт не полезет в сеть:
+[owrt-v125] непроверенное дерево не ставится, а чужой репозиторий не тянется.
+[owrt-v125]
+[owrt-v125] Что делать (подробно: docs/LEGACY-125-MIGRATION.md):
+[owrt-v125]   125 1/2/3  — разовая миграция скриптом апстрима
+[owrt-v125]                kzolotarev95/luci-app-owrt-remote@b8a35d95e141e47805f49971fc5863d2ee630537
+[owrt-v125]                path: upgrade-agent.sh
+[owrt-v125]                SHA-256 файла:
+[owrt-v125]                5f390ddf384641207767e8d52d314b1d3c09f4a2b85a651f44287d2dbb51cc60
+[owrt-v125]                (получить, сверить SHA-256, запустить под root; результат — 126 10)
+[owrt-v125]   126 10 и новее — этот файл не нужен: один раз поставьте агент этой
+[owrt-v125]                линии (install.sh либо install-agent.sh по токену панели),
+[owrt-v125]                дальше обновления идут штатной кнопкой панели.
+[owrt-v125]
+[owrt-v125] Ничего не изменено. Код выхода: 2.
+EOF
+
+exit 2

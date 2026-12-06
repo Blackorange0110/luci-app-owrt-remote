@@ -1,4 +1,8 @@
 * text=auto
+*.sig binary
+*.pem text eol=lf
+router-update.manifest text eol=lf
+files/etc/owrt-remote/xray-trusted-catalog text eol=lf
 
 *.md text eol=lf
 *.txt text eol=lf
@@ -19,9 +23,3 @@ files/www/cgi-bin/owrt-full-backup text eol=lf
 files/usr/share/luci/menu.d/luci-app-owrt-full-backup.json text eol=lf
 files/usr/share/rpcd/acl.d/luci-app-owrt-full-backup.json text eol=lf
 files/www/luci-static/resources/view/owrt_full_backup.js text eol=lf
-
-# Trust-якоря подписи xray: байты должны оставаться неизменными (LF/raw),
-# иначе подпись каталога не сойдётся. Без авто-конверсии line endings.
-files/etc/owrt-remote/xray-trusted-catalog -text
-files/etc/owrt-remote/xray-trusted-catalog.sig -text
-files/etc/owrt-remote/xray-update-public-key.pem -text

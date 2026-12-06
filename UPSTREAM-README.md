@@ -15,7 +15,7 @@
   <img alt="VPS" src="https://img.shields.io/badge/VPS-hub-7C3AED?style=flat-square">
   <img alt="Xray" src="https://img.shields.io/badge/Xray-reverse-F97316?style=flat-square">
   <img alt="Nginx" src="https://img.shields.io/badge/Nginx-HTTPS-22C55E?style=flat-square&logo=nginx&logoColor=white">
-  <img alt="Build" src="https://img.shields.io/badge/Build-v275-A855F7?style=flat-square">
+  <img alt="Build" src="https://img.shields.io/badge/Build-v130--r2-A855F7?style=flat-square">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-22C55E?style=flat-square">
 </p>
 
@@ -124,10 +124,12 @@ web terminal
 
 ```text
 login:    admin
-password: admin
+password: <случайный пароль из вывода установщика>
 ```
 
-Пароль лучше поменять сразу после первого входа.
+Пароль создаётся автоматически и показывается в конце установки. По умолчанию
+это 24 случайных символа; минимальная допустимая длина — 12 символов.
+Сохраните выданный пароль для входа в Hub.
 
 <h3> VPS: поставить Hub, Xray, firewall и HTTPS одной командой</h3>
 
@@ -164,7 +166,11 @@ owrt-remote status
 
 ### Android-приложение OWRT Hub
 
-[Скачать Android APK 0.3.13-v125](https://github.com/kzolotarev95/luci-app-owrt-remote/raw/refs/heads/main/android/apk/OWRT-Hub-Android-0.3.13-v125.apk)
+OWRT Hub для Android 8.0+. Версия приложения — 0.3.15; публикуется в релизе [v130-r2](https://github.com/kzolotarev95/luci-app-owrt-remote/releases/tag/v130-r2).
+
+[Скачать Android APK 0.3.15-v126](https://github.com/kzolotarev95/luci-app-owrt-remote/releases/download/v130-r2/OWRT-Hub-Android-0.3.15-v126.apk)
+
+`OWRT-Hub-Android-0.3.15-v126.apk` — приложение для телефона (Android 8.0+). `luci-app-owrt-remote_130-r2_openwrt-25.12_noarch.apk` из того же релиза — пакет для роутера OpenWrt 25.12; на телефон его не устанавливайте.
 
 <h2> Схема работы</h2>
 
@@ -184,7 +190,7 @@ owrt-remote status
 
 <h2> Скриншоты интерфейса</h2>
 
-<p><sub>OWRT Hub v125 · Android 0.3.12-v125. Снимки текущих интерфейсов с демонстрационными данными. Нажмите на изображение, чтобы открыть его в полном размере.</sub></p>
+<p><sub>Архив снимков OWRT Hub v125 · Android 0.3.12-v125. Снимки прежних интерфейсов с демонстрационными данными. Нажмите на изображение, чтобы открыть его в полном размере.</sub></p>
 
 <table>
 <tr><td align="center">
@@ -476,7 +482,7 @@ Hub работает внутри на <code>80</code> и <code>8088</code>, а 
 80/tcp    - HTTP-панель и проверка Let's Encrypt
 443/tcp   - HTTPS-панель через nginx
 8088/tcp  - прямой HTTP-порт Hub, можно закрыть позже в firewall провайдера
-8443/tcp  - Xray / reverse endpoint
+8445/tcp  - Xray / reverse endpoint
 ```
 
 <div align="center">
@@ -565,7 +571,7 @@ certbot ставит auto-renew<br>
 ```sh
 sudo systemctl status owrt-remote --no-pager -l
 sudo systemctl status owrt-remote-xray --no-pager -l
-sudo ss -lntp | grep -E ':(80|443|8088|8443|18080|18090|19080|19090)\b'
+sudo ss -lntp | grep -E ':(80|443|8088|8445|18080|18090|19080|19090)\b'
 curl -sS http://127.0.0.1:8088/health
 curl -k https://127.0.0.1/health
 ```
@@ -578,7 +584,7 @@ curl -k https://127.0.0.1/health
 
 <code>owrt-remote</code> active/running<br>
 <code>owrt-remote-xray</code> active/running<br>
-<code>*:80</code>, <code>*:443</code>, <code>*:8088</code>, <code>*:8443</code><br>
+<code>*:80</code>, <code>*:443</code>, <code>*:8088</code>, <code>*:8445</code><br>
 <code>127.0.0.1:18080</code> для LuCI первого роутера<br>
 <code>127.0.0.1:19080</code> для SSH первого роутера
 
@@ -634,7 +640,7 @@ curl -sS http://127.0.0.1:8088/health
 80/tcp
 443/tcp
 8088/tcp
-8443/tcp
+8445/tcp
 ```
 
 </details>
@@ -738,7 +744,7 @@ curl -fsSL "https://raw.githubusercontent.com/kzolotarev95/luci-app-owrt-remote/
 <code>/etc/xray/owrt-remote.json</code><br>
 <code>/var/lib/owrt-remote</code><br>
 nginx-конфиг HTTPS, certbot renewal hook и старые TLS override-файлы<br>
-правила <code>ufw</code> для <code>80/tcp</code>, <code>443/tcp</code>, <code>8088/tcp</code>, <code>8443/tcp</code>
+правила <code>ufw</code> для <code>80/tcp</code>, <code>443/tcp</code>, <code>8088/tcp</code>, <code>8443/tcp</code> и <code>8445/tcp</code>
 
 <br><br>
 

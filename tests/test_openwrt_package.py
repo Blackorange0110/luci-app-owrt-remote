@@ -24,6 +24,75 @@ SH = shutil.which("sh") or str(Path(os.environ.get("ProgramFiles", "C:/Program F
 
 
 class PackageTests(unittest.TestCase):
+    def test_previous_package_is_the_highest_existing_published_revision(self):
+        filename=p.PACKAGE+'_125-r3_openwrt-24.10_all.ipk'
+        releases=[{'tag_name':'v125-r9','assets':[]},
+                  {'tag_name':'v125-r8','draft':True,'assets':[{'name':filename}]},
+                  {'tag_name':'v125-r7','prerelease':True,'assets':[{'name':filename}]},
+                  {'tag_name':'v125-r3','assets':[{'name':filename}]},
+                  {'tag_name':'v125-r2','assets':[]}]
+        with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps(releases).encode())):
+            self.assertEqual(p.previous_published_package('125','9','24.10','.ipk'),('v125-r3',filename))
+
+    def test_missing_predecessor_cannot_silently_skip_upgrade_validation(self):
+        with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(b'[]')):
+            with self.assertRaisesRegex(ValueError,'No published predecessor'):
+                p.previous_published_package('125','9','24.10','.ipk')
+
+    def test_first_new_version_upgrades_from_previous_published_version(self):
+        old=p.PACKAGE+'_125-r9_openwrt-24.10_all.ipk'
+        releases=[{'tag_name':'v126-r10','assets':[]},
+                  {'tag_name':'v127','assets':[{'name':p.PACKAGE+'_127-r1_openwrt-24.10_all.ipk'}]},
+                  {'tag_name':'v125-r9','assets':[{'name':old}]},
+                  {'tag_name':'v124-r99','assets':[{'name':p.PACKAGE+'_124-r99_openwrt-24.10_all.ipk'}]}]
+        with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps(releases).encode())):
+            self.assertEqual(p.previous_published_package('126','10','24.10','.ipk'),('v125-r9',old))
+
+    def test_reuse_requires_own_repository_and_every_successful_sdk_job(self):
+        repo={'full_name':'Blackorange0110/luci-app-owrt-remote'}
+        run={'repository':repo,'head_repository':repo,'path':'.github/workflows/openwrt-packages.yml','status':'completed','head_sha':'a'*40}
+        builds=[{'version':'24.10.8','id':'x86_64'}]
+        jobs=[{'name':'SDK 24.10.8 / x86_64','conclusion':'success'}]
+        self.assertEqual(p.verify_build_run(run,jobs,builds),'a'*40)
+        for invalid in [[],[{**jobs[0],'conclusion':'failure'}],jobs*2]:
+            with self.assertRaises(ValueError):p.verify_build_run(run,invalid,builds)
+        with self.assertRaises(ValueError):p.verify_build_run({**run,'head_repository':{'full_name':'other/fork'}},jobs,builds)
+
+    def test_transient_sdk_metadata_error_retries_the_same_source(self):
+        url='https://downloads.openwrt.org/releases/'
+        error=p.urllib.error.HTTPError(url,503,'Backend unavailable',{},None)
+        with mock.patch.object(p.urllib.request,'urlopen',side_effect=[error,io.BytesIO(b'index')]) as request, \
+                mock.patch.object(p.time,'sleep'):
+            self.assertEqual(p.get_text(url),'index')
+        self.assertEqual(request.call_count,2)
+        self.assertTrue(all(call.args[0].full_url==url for call in request.call_args_list))
+
+    def test_permanent_sdk_metadata_error_is_not_retried(self):
+        url='https://downloads.openwrt.org/releases/'
+        error=p.urllib.error.HTTPError(url,404,'Not Found',{},None)
+        with mock.patch.object(p.urllib.request,'urlopen',side_effect=error) as request, \
+                mock.patch.object(p.time,'sleep') as wait:
+            with self.assertRaises(p.urllib.error.HTTPError):p.get_text(url)
+        self.assertEqual(request.call_count,1);wait.assert_not_called()
+
+    def test_unavailable_sums_uses_exact_official_index_sdk_digest(self):
+        base='https://downloads.openwrt.org/releases/23.05.6/targets/mvebu/cortexa53/'
+        name='openwrt-sdk-23.05.6-mvebu-cortexa53_gcc-12.3.0_musl.Linux-x86_64.tar.xz'
+        digest='a'*64
+        index=f'<tr><td><a href="{name}">{name}</a></td><td class="sh">{digest}</td></tr>'
+        error=p.urllib.error.HTTPError(base+'sha256sums',503,'Backend unavailable',{},None)
+        with mock.patch.object(p,'get_text',side_effect=[index,error]):
+            self.assertEqual(p.sdk_metadata(base),(name,digest))
+        with mock.patch.object(p,'get_text',side_effect=[index+index.replace(digest,'b'*64),error]):
+            with self.assertRaisesRegex(ValueError,'ambiguous'):p.sdk_metadata(base)
+        with mock.patch.object(p,'get_text',side_effect=[index.replace(digest,'-'),error]):
+            with self.assertRaisesRegex(ValueError,'missing'):p.sdk_metadata(base)
+
+    def test_bad_checksum_file_does_not_fall_back_to_index(self):
+        index='<a href="openwrt-sdk-test.Linux-x86_64.tar.xz">SDK</a>'
+        with mock.patch.object(p,'get_text',side_effect=[index,'invalid checksum file']):
+            with self.assertRaises(ValueError):p.sdk_metadata('https://downloads.openwrt.org/releases/')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="owrt-package-tests-")
         self.addCleanup(self.temp.cleanup)
@@ -51,6 +120,8 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(keep.read_text(), "do not delete")
 
     def test_local_ipk_is_native_and_contains_valid_payload_and_dependencies(self):
+        for tool in ('stat','base64','sha256sum','head','readlink','mktemp'):
+            self.assertIn('coreutils-'+tool,p.dependencies())
         package = p.pack_ipk(self.root / "test.ipk")
         result = p.verify_package(package)
         self.assertTrue(result["verified"])
@@ -97,7 +168,7 @@ class PackageTests(unittest.TestCase):
 
     def test_previous_package_uses_official_api_digest_without_checksum_asset(self):
         filename = 'luci-app-owrt-remote_122-r1_openwrt-25.12_noarch.apk'
-        url = 'https://github.com/kzolotarev95/luci-app-owrt-remote/releases/download/v122/' + filename
+        url = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v122/' + filename
         asset = {'name':filename,'browser_download_url':url,'digest':'sha256:'+'a'*64,'size':83000}
         data = p.json.dumps({'assets':[asset]}).encode()
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(data)):
