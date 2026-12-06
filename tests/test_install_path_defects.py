@@ -12,12 +12,17 @@
   рестартов, а падает один раз с внятным сообщением;
 * F7 — если установщик трогает ufw, SSH открывается до включения firewall;
 * F4 — чужой ``xray.service`` официального установщика не конкурирует с
-  ``owrt-remote-xray``.
+  ``owrt-remote-xray``;
+* D1 — без env режим TLS получает дефолт, а не падает под ``set -u``;
+* D2 — ``render-xray`` получает сертификат reverse TLS и Reality-ключи, даже
+  если они лежат только в drop-in и hub.env.
 """
+import json
 import os
 import re
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -27,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INSTALL = (ROOT / 'vps/install.sh').read_text(encoding='utf-8')
 HTTPS = (ROOT / 'vps/enable-https.sh').read_text(encoding='utf-8')
 UNINSTALL = (ROOT / 'vps/uninstall-vps.sh').read_text(encoding='utf-8')
+HUB = ROOT / 'vps/owrt-remote-hub.py'
 
 
 def posix_shell():
@@ -163,6 +169,18 @@ def line_value(output, key):
     """Значение с пробелами (лог вызовов, человекочитаемый статус)."""
     match = re.search(r'(?m)^' + re.escape(key) + r'=(.*)$', output)
     return match.group(1).strip() if match else None
+
+
+def sh_quote(value):
+    """Путь как один аргумент POSIX-шелла (в путях Windows пробелы и диск)."""
+    return "'" + str(value).replace("'", "'\\''") + "'"
+
+
+CLEAN_INSTALLER_ENV = r'''
+# Чистая VM: ни одной переменной установщика в окружении.
+for v in $(env | sed -n 's/^\(OWRT_REMOTE_[A-Za-z0-9_]*\)=.*/\1/p'); do unset "$v"; done
+unset HUB_CONFIRM AUTO_HTTPS RESET_LOGIN VPS_HOST 2>/dev/null
+'''
 
 
 class NginxLayoutTests(unittest.TestCase):
@@ -550,6 +568,328 @@ class UninstallTests(unittest.TestCase):
                      '/etc/nginx/sites-enabled/owrt-remote',
                      '/etc/nginx/sites-available/owrt-remote'):
             self.assertIn(name, UNINSTALL, name)
+
+
+class ModeDefaultUnderSetUTests(unittest.TestCase):
+    """D1: без env режим TLS получает дефолт, а не падает под `set -u`.
+
+    Приёмка в VM воспроизвела на чистой машине:
+
+        sh vps/install.sh preflight
+        vps/install.sh: 132: OWRT_REMOTE_TLS_MODE: parameter not set   (rc=2)
+
+    Дефолт в `case "${OWRT_REMOTE_TLS_MODE:-managed}"` выбирал ветку, но самой
+    переменной не присваивал, а следующие строки читали её без `:-`.
+    """
+
+    DEFAULT_LINE = '\tOWRT_REMOTE_TLS_MODE="${OWRT_REMOTE_TLS_MODE:-managed}"\n'
+
+    def install_copy(self, temporary, *, with_default=True):
+        """Настоящий install.sh с единственной правкой — путём hub.env.
+
+        Боевой ``/etc/owrt-remote/hub.env`` на машине проверки может
+        существовать, поэтому прогон изолирован от него; остальной текст
+        скрипта не меняется.
+        """
+        source = INSTALL
+        needle = 'HUB_ENV="/etc/owrt-remote/hub.env"'
+        self.assertIn(needle, source)
+        source = source.replace(
+            needle, 'HUB_ENV="%s"' % (Path(temporary) / 'absent-hub.env').as_posix())
+        if not with_default:
+            self.assertIn(self.DEFAULT_LINE, source)
+            source = source.replace(self.DEFAULT_LINE,
+                                    '\t# до фикса режим здесь не присваивался\n')
+        path = Path(temporary) / 'install.sh'
+        # bytes: text-режим на Windows превратил бы \n в \r\n и сломал скрипт
+        path.write_bytes(source.encode('utf-8'))
+        return path
+
+    def run_preflight(self, temporary, *, with_default=True):
+        install = self.install_copy(temporary, with_default=with_default)
+        script = (PRELUDE + STUB_PRELUDE +
+                  stub('sudo', 'exec "$@"') +
+                  stub('ss', 'exit 0') +
+                  CLEAN_INSTALLER_ENV +
+                  '\nsh ' + sh_quote(install) + ' preflight\n')
+        return run(script)
+
+    def test_preflight_without_env_uses_the_managed_default(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self.run_preflight(temporary)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Префлайт портов: OK (режим managed)', result.stdout)
+        self.assertNotIn('parameter not set', result.stderr)
+        self.assertNotIn('unbound variable', result.stderr)
+
+    def test_negative_control_without_the_default_dies_on_the_mode_read(self):
+        # Негативный контроль: та же копия без присваивания дефолта — ровно тот
+        # отказ, который воспроизвела приёмка.
+        with tempfile.TemporaryDirectory() as temporary:
+            result = self.run_preflight(temporary, with_default=False)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertRegex(result.stderr,
+                         r'OWRT_REMOTE_TLS_MODE: (parameter not set|unbound variable)')
+
+    def test_non_interactive_install_configuration_phase_survives_set_u(self):
+        """`HUB_CONFIRM=1 install` без TLS_MODE: мастер → префлайт → hub.env.
+
+        Сама установка пакетов здесь не нужна: падало до неё, на первой же
+        подстановке дефолтов режима.
+        """
+        functions = retarget(extract(
+            INSTALL, 'prompt', 'configure_wizard', 'apply_mode_defaults',
+            'check_tls_port_compatibility', 'port_conflict', 'check_port',
+            'preflight', 'write_hub_env'))
+        script = (PRELUDE + STUB_PRELUDE + stub('ss', 'exit 0') +
+                  'set -u\nSUDO=""\n' +
+                  'INSTALLER_VERSION=201-2\n'
+                  'STATE_DIR=/var/lib/owrt-remote\n'
+                  'HUB_ENV="$ROOT/etc/owrt-remote/hub.env"\n'
+                  'HUB_CONFIRM=1\nOWRT_REMOTE_UFW=auto\n' +
+                  functions +
+                  '\nconfigure_wizard\npreflight\nwrite_hub_env\n' +
+                  'grep -E "^OWRT_REMOTE_TLS_MODE=" "$HUB_ENV"\n')
+        result = run(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'OWRT_REMOTE_TLS_MODE'), 'managed',
+                         result.stdout)
+        self.assertIn('Префлайт портов: OK (режим managed)', result.stdout)
+
+    def test_mode_is_assigned_before_the_first_bare_read(self):
+        body = INSTALL.split('apply_mode_defaults() {', 1)[1].split('\n}\n', 1)[0]
+        self.assertLess(body.index(self.DEFAULT_LINE.strip()),
+                        body.index('case "$OWRT_REMOTE_TLS_MODE" in'))
+        # Ни один case внутри функции больше не подставляет `:-managed`.
+        for chunk in body.split('\n')[1:]:
+            if 'case ' in chunk:
+                self.assertNotIn('${OWRT_REMOTE_TLS_MODE:-', chunk)
+
+
+class HubEnvModeTests(unittest.TestCase):
+    """Режим попадает в hub.env значением, а не пустой строкой."""
+
+    EXPECTED = {
+        'managed': {'BIND': '127.0.0.1', 'XRAY_LISTEN_PORT': '8445',
+                    'HTTP_PORT': '80', 'HTTPS_PORT': '443'},
+        'sni-mux': {'BIND': '127.0.0.1', 'XRAY_LISTEN_PORT': '8443',
+                    'HTTP_PORT': '80', 'HTTPS_PORT': '443',
+                    'PANEL_TLS_PORT': '8444', 'REALITY_CAMO_PORT': '9443'},
+        'external': {'BIND': '127.0.0.1', 'XRAY_LISTEN_PORT': '8447',
+                     'HTTP_PORT': '', 'HTTPS_PORT': ''},
+        'none': {'BIND': '0.0.0.0', 'XRAY_LISTEN_PORT': '8445',
+                 'HTTP_PORT': '', 'HTTPS_PORT': ''},
+    }
+
+    KEYS = ('OWRT_REMOTE_TLS_MODE', 'OWRT_REMOTE_BIND', 'OWRT_REMOTE_PORT',
+            'OWRT_REMOTE_XRAY_LISTEN_PORT', 'OWRT_REMOTE_HTTP_PORT',
+            'OWRT_REMOTE_HTTPS_PORT', 'OWRT_REMOTE_PANEL_TLS_PORT',
+            'OWRT_REMOTE_REALITY_CAMO_PORT')
+
+    def run_mode(self, mode):
+        functions = retarget(extract(INSTALL, 'apply_mode_defaults', 'write_hub_env'))
+        return run(PRELUDE + 'SUDO=""\nOWRT_REMOTE_UFW=auto\n' +
+                   'HUB_ENV="$ROOT/etc/owrt-remote/hub.env"\n' +
+                   'OWRT_REMOTE_TLS_MODE=' + mode + '\n' + functions +
+                   '\napply_mode_defaults\nwrite_hub_env\n' +
+                   'grep -E "^(' + '|'.join(self.KEYS) + ')=" "$HUB_ENV"\n')
+
+    def test_every_mode_is_written_to_hub_env(self):
+        for mode, expected in self.EXPECTED.items():
+            with self.subTest(mode=mode):
+                result = self.run_mode(mode)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn('parameter not set', result.stderr)
+                self.assertNotIn('unbound variable', result.stderr)
+                self.assertEqual(value(result.stdout, 'OWRT_REMOTE_TLS_MODE'), mode,
+                                 result.stdout)
+                self.assertNotIn('\nOWRT_REMOTE_TLS_MODE=\n', '\n' + result.stdout)
+                self.assertEqual(value(result.stdout, 'OWRT_REMOTE_PORT'), '8088',
+                                 result.stdout)
+                self.assertEqual(value(result.stdout, 'OWRT_REMOTE_BIND'),
+                                 expected['BIND'], result.stdout)
+                self.assertEqual(value(result.stdout, 'OWRT_REMOTE_XRAY_LISTEN_PORT'),
+                                 expected['XRAY_LISTEN_PORT'], result.stdout)
+                self.assertEqual(value(result.stdout, 'OWRT_REMOTE_HTTP_PORT'),
+                                 expected['HTTP_PORT'], result.stdout)
+                self.assertEqual(value(result.stdout, 'OWRT_REMOTE_HTTPS_PORT'),
+                                 expected['HTTPS_PORT'], result.stdout)
+                if 'PANEL_TLS_PORT' in expected:
+                    self.assertEqual(value(result.stdout, 'OWRT_REMOTE_PANEL_TLS_PORT'),
+                                     expected['PANEL_TLS_PORT'], result.stdout)
+                if 'REALITY_CAMO_PORT' in expected:
+                    self.assertEqual(value(result.stdout, 'OWRT_REMOTE_REALITY_CAMO_PORT'),
+                                     expected['REALITY_CAMO_PORT'], result.stdout)
+
+
+class RenderXrayEnvTests(unittest.TestCase):
+    """D2: render-xray получает сертификат reverse TLS и Reality из установки.
+
+    hub.py читает `OWRT_REMOTE_REVERSE_TLS_*` и `OWRT_REMOTE_REALITY_*` из
+    окружения процесса: hub.env он сам не читает, drop-in reverse-tls.conf
+    видит только systemd-юнит Hub. Раньше render-xray вызывался без этих
+    значений и на первом же роутере падал с
+    ``ValueError: Нужен сертификат reverse TLS`` — конфиг не создавался.
+    """
+
+    REALITY_PRIVATE_KEY = 'k' * 43
+    REALITY_PUBLIC_KEY = 'p' * 43
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.root = Path(self.temporary.name)
+        (self.root / 'tls').mkdir()
+        self.cert = self.root / 'tls' / 'fullchain.pem'
+        self.key = self.root / 'tls' / 'privkey.pem'
+        self.cert.write_text('CERT\n', encoding='utf-8')
+        self.key.write_text('KEY\n', encoding='utf-8')
+        self.drop_in = (self.root / 'etc/systemd/system/owrt-remote.service.d'
+                        / 'reverse-tls.conf')
+        self.drop_in.parent.mkdir(parents=True)
+        self.hub_env = self.root / 'etc/owrt-remote/hub.env'
+        self.hub_env.parent.mkdir(parents=True)
+        self.hub_env.write_text('OWRT_REMOTE_TLS_MODE=managed\n', encoding='utf-8')
+        self.hub_dir = self.root / 'opt/owrt-remote'
+        self.hub_dir.mkdir(parents=True)
+        self.config = self.root / 'etc/xray/owrt-remote.json'
+        (self.root / 'state').mkdir()
+        self.db = self.root / 'state/hub.db'
+        env = dict(os.environ)
+        env['OWRT_REMOTE_STATE_DIR'] = str(self.root / 'state')
+        result = subprocess.run(
+            [sys.executable, str(HUB), '--db', str(self.db), 'add-router',
+             '--id', 'r1', '--name', 'r1', '--entry-port', '10001',
+             '--vps-host', '203.0.113.10'],
+            capture_output=True, text=True, env=env, timeout=180)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # Тот же вход, которым пользуется установщик, — настоящий render-xray.
+        runner = self.hub_dir / 'owrt-remote-run.sh'
+        runner.write_text('#!/bin/sh\nexec %s %s --db %s "$@"\n' % (
+            sh_quote(sys.executable), sh_quote(HUB.as_posix()),
+            sh_quote(self.db.as_posix())), encoding='utf-8')
+        runner.chmod(0o755)
+
+    def tearDown(self):
+        self.temporary.cleanup()
+
+    def write_drop_in(self, with_certificate=True):
+        if with_certificate:
+            self.drop_in.write_text(
+                'Environment=OWRT_REMOTE_REVERSE_TLS_CERT=%s\n'
+                'Environment=OWRT_REMOTE_REVERSE_TLS_KEY=%s\n'
+                % (self.cert.as_posix(), self.key.as_posix()), encoding='utf-8')
+        else:
+            self.drop_in.write_text('Environment=OWRT_REMOTE_UFW=auto\n',
+                                    encoding='utf-8')
+
+    def render(self):
+        functions = extract(INSTALL, 'env_file_value', 'transport_value',
+                            'reverse_tls_ready', 'render_xray_config')
+        script = (CLEAN_INSTALLER_ENV +
+                  'info() { printf "%s\\n" "$*"; }\n'
+                  'warn() { printf "WARN: %s\\n" "$*" >&2; }\n'
+                  'die()  { printf "ERROR: %s\\n" "$*" >&2; exit 1; }\n'
+                  'SUDO=""\n' +
+                  'HUB_ENV=' + sh_quote(self.hub_env.as_posix()) + '\n' +
+                  'REVERSE_TLS_DROP_IN=' + sh_quote(self.drop_in.as_posix()) + '\n' +
+                  'HUB_DIR=' + sh_quote(self.hub_dir.as_posix()) + '\n' +
+                  'OWRT_REMOTE_XRAY_LISTEN_HOST=127.0.0.1\n'
+                  'OWRT_REMOTE_XRAY_LISTEN_PORT=8443\n' +
+                  'OWRT_REMOTE_XRAY_CONFIG=' + sh_quote(self.config.as_posix()) + '\n' +
+                  functions +
+                  '\nif reverse_tls_ready; then printf "ready=yes\\n";'
+                  ' else printf "ready=no\\n"; fi\n'
+                  'render_xray_config\nprintf "render_rc=%s\\n" "$?"\n')
+        return run(script)
+
+    def test_drop_in_certificate_reaches_render_without_any_env(self):
+        self.write_drop_in()
+        result = self.render()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'ready'), 'yes', result.stdout)
+        self.assertEqual(value(result.stdout, 'render_rc'), '0', result.stdout)
+        self.assertTrue(self.config.is_file(), result.stdout)
+        config = json.loads(self.config.read_text(encoding='utf-8'))
+        tls = config['inbounds'][0]['streamSettings']
+        self.assertEqual(tls['security'], 'tls')
+        certificate = tls['tlsSettings']['certificates'][0]
+        # Значение пришло именно из drop-in: без передачи hub.py падает.
+        self.assertEqual(Path(certificate['certificateFile']), self.cert)
+        self.assertEqual(Path(certificate['keyFile']), self.key)
+        if os.name != 'nt':
+            self.assertEqual(self.config.stat().st_mode & 0o777, 0o600)
+
+    def test_negative_control_without_certificate_fails_with_reason(self):
+        self.write_drop_in(with_certificate=False)
+        result = self.render()
+        self.assertEqual(value(result.stdout, 'ready'), 'no', result.stdout)
+        self.assertEqual(value(result.stdout, 'render_rc'), '2', result.stdout)
+        self.assertIn('нет сертификата reverse TLS', result.stderr)
+        self.assertIn('OWRT_REMOTE_REVERSE_TLS_CERT', result.stderr)
+        self.assertFalse(self.config.exists())
+
+    def test_certificate_from_hub_env_is_used_for_external_mode(self):
+        # external/none: drop-in пишет только Certbot, сертификат задаёт оператор.
+        self.hub_env.write_text(
+            'OWRT_REMOTE_TLS_MODE=external\n'
+            'OWRT_REMOTE_REVERSE_TLS_CERT=%s\n'
+            'OWRT_REMOTE_REVERSE_TLS_KEY=%s\n'
+            % (self.cert.as_posix(), self.key.as_posix()), encoding='utf-8')
+        result = self.render()
+        self.assertEqual(value(result.stdout, 'render_rc'), '0', result.stdout + result.stderr)
+        self.assertTrue(self.config.is_file())
+
+    def set_reality_transport(self):
+        """Перевести роутер на Reality: без ключей render обязан сказать причину."""
+        connection = sqlite3.connect(self.db)
+        try:
+            connection.execute("update routers set transport_security='reality'")
+            connection.commit()
+        finally:
+            connection.close()
+
+    def test_reality_keys_are_passed_from_hub_env(self):
+        self.set_reality_transport()
+        self.write_drop_in()
+        self.hub_env.write_text(
+            'OWRT_REMOTE_TLS_MODE=sni-mux\n'
+            'OWRT_REMOTE_REALITY_SNI=status.example\n'
+            'OWRT_REMOTE_REALITY_PRIVATE_KEY=%s\n'
+            'OWRT_REMOTE_REALITY_PUBLIC_KEY=%s\n'
+            'OWRT_REMOTE_REALITY_SHORT_ID=0123456789abcdef\n'
+            % (self.REALITY_PRIVATE_KEY, self.REALITY_PUBLIC_KEY), encoding='utf-8')
+        result = self.render()
+        self.assertEqual(value(result.stdout, 'render_rc'), '0', result.stdout + result.stderr)
+        config = json.loads(self.config.read_text(encoding='utf-8'))
+        reality = config['inbounds'][0]['streamSettings']
+        self.assertEqual(reality['security'], 'reality')
+        self.assertEqual(reality['realitySettings']['serverNames'], ['status.example'])
+        self.assertEqual(reality['realitySettings']['privateKey'], self.REALITY_PRIVATE_KEY)
+
+    def test_missing_reality_keys_are_reported_not_silent(self):
+        self.set_reality_transport()
+        self.write_drop_in()
+        result = self.render()
+        self.assertNotEqual(value(result.stdout, 'render_rc'), '0', result.stdout)
+        self.assertIn('OWRT_REMOTE_REALITY_SNI', result.stderr)
+
+    def test_render_passes_the_documented_environment_to_the_hub(self):
+        body = INSTALL.split('render_xray_config() {', 1)[1].split('\n}\n', 1)[0]
+        for name in ('OWRT_REMOTE_REVERSE_TLS_CERT="$render_cert"',
+                     'OWRT_REMOTE_REVERSE_TLS_KEY="$render_key"',
+                     'OWRT_REMOTE_REVERSE_TLS_SERVER_NAME=',
+                     'OWRT_REMOTE_REALITY_SNI=',
+                     'OWRT_REMOTE_REALITY_PRIVATE_KEY=',
+                     'OWRT_REMOTE_REALITY_SHORT_ID=',
+                     'OWRT_REMOTE_REALITY_TARGET='):
+            self.assertIn(name, body, name)
+        # без сертификата — код 2 и причина, а не молчаливый inactive
+        self.assertIn('return 2', body)
+        self.assertIn('tail -n 3', body)
+        start_xray = INSTALL.split('start_xray() {', 1)[1].split('\n}\n', 1)[0]
+        self.assertIn('render_xray_config', start_xray)
+        self.assertIn('причина', start_xray)
+        self.assertIn('tail -n 3', start_xray)
 
 
 @unittest.skipUnless(SH, 'POSIX shell required')

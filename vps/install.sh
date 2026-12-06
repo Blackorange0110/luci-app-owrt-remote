@@ -46,6 +46,10 @@ XRAY_INSTALL_SCRIPT_URL="${XRAY_INSTALL_SCRIPT_URL:-https://github.com/XTLS/Xray
 STATE_DIR="${OWRT_REMOTE_STATE_DIR:-/var/lib/owrt-remote}"
 HUB_ENV="/etc/owrt-remote/hub.env"
 HUB_DIR="/opt/owrt-remote"
+# Drop-in с сертификатом reverse TLS: его пишет vps/enable-https.sh, когда
+# сертификат выдал Certbot. Системный юнит Hub читает его сам, а render-xray —
+# отдельный процесс, поэтому установщик передаёт значения явно.
+REVERSE_TLS_DROP_IN="/etc/systemd/system/owrt-remote.service.d/reverse-tls.conf"
 
 # ---- Учётные данные панели (первый вход) -----------------------------------
 HUB_LOGIN="${HUB_LOGIN:-admin}"
@@ -96,8 +100,13 @@ load_env_file() {
 }
 
 apply_mode_defaults() {
+	# Режим присваивается здесь один раз, до первого чтения. Ниже он читается
+	# без `:-`, а при `set -u` непустой переменной ещё не было: на чистой VM
+	# без env `preflight` и `HUB_CONFIRM=1 install` падали на первом же чтении
+	# с «OWRT_REMOTE_TLS_MODE: parameter not set» (VM-ACCEPT D1).
+	OWRT_REMOTE_TLS_MODE="${OWRT_REMOTE_TLS_MODE:-managed}"
 	# Дефолты подставляются по выбранному режиму, а не одним числом (ТЗ §5.5).
-	case "${OWRT_REMOTE_TLS_MODE:-managed}" in
+	case "$OWRT_REMOTE_TLS_MODE" in
 		managed)
 			OWRT_REMOTE_XRAY_LISTEN_PORT="${OWRT_REMOTE_XRAY_LISTEN_PORT:-8445}"
 			OWRT_REMOTE_VLESS_PUBLIC_PORT="${OWRT_REMOTE_VLESS_PUBLIC_PORT:-$OWRT_REMOTE_XRAY_LISTEN_PORT}"
@@ -129,14 +138,14 @@ apply_mode_defaults() {
 	esac
 	# Без TLS и без reverse-proxy панель обязана слушать не только loopback,
 	# иначе она недоступна вообще.
-	case "${OWRT_REMOTE_TLS_MODE}" in
+	case "$OWRT_REMOTE_TLS_MODE" in
 		none) OWRT_REMOTE_BIND="${OWRT_REMOTE_BIND:-0.0.0.0}" ;;
 		*)    OWRT_REMOTE_BIND="${OWRT_REMOTE_BIND:-127.0.0.1}" ;;
 	esac
 	OWRT_REMOTE_PORT="${OWRT_REMOTE_PORT:-8088}"
 	# Xray reverse: наружу слушает только sni-mux (за nginx stream); в остальных
 	# режимах роутеры звонят на слушатель напрямую, поэтому 0.0.0.0.
-	case "${OWRT_REMOTE_TLS_MODE}" in
+	case "$OWRT_REMOTE_TLS_MODE" in
 		sni-mux) OWRT_REMOTE_XRAY_LISTEN_HOST="${OWRT_REMOTE_XRAY_LISTEN_HOST:-127.0.0.1}" ;;
 		*)       OWRT_REMOTE_XRAY_LISTEN_HOST="${OWRT_REMOTE_XRAY_LISTEN_HOST:-0.0.0.0}" ;;
 	esac
@@ -150,10 +159,10 @@ apply_mode_defaults() {
 # и SNI-mux требуют публичные 80/443 (HTTP-01). Несовместимые значения ловим
 # здесь, до записи конфигов, чтобы установка не «получилась наполовину».
 check_tls_port_compatibility() {
-	case "${OWRT_REMOTE_TLS_MODE}" in
+	case "$OWRT_REMOTE_TLS_MODE" in
 		managed|sni-mux)
-			[ "$OWRT_REMOTE_HTTP_PORT" = "80" ] || die "в режиме ${OWRT_REMOTE_TLS_MODE} HTTP-порт фиксирован (80): ACME HTTP-01 и редирект отдаёт nginx. Для нестандартных портов используйте OWRT_REMOTE_TLS_MODE=external или none."
-			[ "$OWRT_REMOTE_HTTPS_PORT" = "443" ] || die "в режиме ${OWRT_REMOTE_TLS_MODE} HTTPS-порт фиксирован (443): TLS-терминатор и SNI-mux слушают 443. Для нестандартных портов используйте OWRT_REMOTE_TLS_MODE=external или none."
+			[ "$OWRT_REMOTE_HTTP_PORT" = "80" ] || die "в режиме $OWRT_REMOTE_TLS_MODE HTTP-порт фиксирован (80): ACME HTTP-01 и редирект отдаёт nginx. Для нестандартных портов используйте OWRT_REMOTE_TLS_MODE=external или none."
+			[ "$OWRT_REMOTE_HTTPS_PORT" = "443" ] || die "в режиме $OWRT_REMOTE_TLS_MODE HTTPS-порт фиксирован (443): TLS-терминатор и SNI-mux слушают 443. Для нестандартных портов используйте OWRT_REMOTE_TLS_MODE=external или none."
 			;;
 		*) ;;
 	esac
@@ -239,7 +248,7 @@ check_port() { # check_port <port> <назначение> — прервать �
 
 preflight() {
 	check_tls_port_compatibility
-	case "${OWRT_REMOTE_TLS_MODE:-managed}" in
+	case "$OWRT_REMOTE_TLS_MODE" in
 		managed|sni-mux)
 			check_port "$OWRT_REMOTE_HTTP_PORT" "ACME/HTTP"
 			check_port "$OWRT_REMOTE_HTTPS_PORT" "публичный HTTPS"
@@ -657,6 +666,24 @@ EOF
 }
 
 # ---- 7b. Reverse TLS: конфиг и запуск Xray ---------------------------------
+env_file_value() { # env_file_value <файл> <NAME> [префикс строки]
+	# Читается как текст, без исполнения файла: hub.env и drop-in пишутся
+	# установщиком, а не пользователем.
+	file="$1"; name="$2"; prefix="${3:-}"
+	[ -s "$file" ] || return 0
+	sed -n "s/^${prefix}${name}=//p" "$file" | tail -n 1
+}
+
+transport_value() { # transport_value <NAME> — окружение → hub.env → drop-in
+	name="$1"
+	# eval, а не косвенное раскрытие: имена — константы этого файла, зато
+	# `${NAME-}` не падает под set -u, когда переменной ещё нет.
+	eval "value=\${$name-}"
+	[ -n "$value" ] || value="$(env_file_value "$HUB_ENV" "$name")"
+	[ -n "$value" ] || value="$(env_file_value "$REVERSE_TLS_DROP_IN" "$name" Environment=)"
+	printf '%s\n' "$value"
+}
+
 reverse_tls_ready() {
 	# TLS-inbound Xray требует доверенного сертификата. enable-https.sh пишет
 	# drop-in reverse-tls.conf только когда сертификат выдал Certbot;
@@ -666,16 +693,43 @@ reverse_tls_ready() {
 		[ -n "${OWRT_REMOTE_REVERSE_TLS_KEY:-}" ] && [ -s "${OWRT_REMOTE_REVERSE_TLS_KEY}" ]; then
 		return 0
 	fi
-	drop_in="/etc/systemd/system/owrt-remote.service.d/reverse-tls.conf"
-	[ -s "$drop_in" ] || return 1
-	grep -q '^Environment=OWRT_REMOTE_REVERSE_TLS_CERT=.' "$drop_in"
+	[ -s "$REVERSE_TLS_DROP_IN" ] || return 1
+	grep -q '^Environment=OWRT_REMOTE_REVERSE_TLS_CERT=.' "$REVERSE_TLS_DROP_IN"
 }
 
 render_xray_config() {
-	$SUDO "$HUB_DIR/owrt-remote-run.sh" render-xray \
+	# hub.py берёт сертификат и Reality из окружения процесса: hub.env он сам
+	# не читает, а drop-in reverse-tls.conf видит только systemd-юнит Hub.
+	# Без явной передачи render-xray падал на первом же роутере
+	# «Нужен сертификат reverse TLS», конфиг не создавался, Xray оставался
+	# inactive (VM-ACCEPT D2). Источники те же, что проверяет reverse_tls_ready.
+	render_cert="$(transport_value OWRT_REMOTE_REVERSE_TLS_CERT)"
+	render_key="$(transport_value OWRT_REMOTE_REVERSE_TLS_KEY)"
+	if [ -z "$render_cert" ] || [ -z "$render_key" ]; then
+		warn "render-xray: нет сертификата reverse TLS — OWRT_REMOTE_REVERSE_TLS_CERT/KEY не заданы ни в hub.env, ни в $REVERSE_TLS_DROP_IN"
+		return 2
+	fi
+	render_log="$($SUDO env \
+		OWRT_REMOTE_REVERSE_TLS_CERT="$render_cert" \
+		OWRT_REMOTE_REVERSE_TLS_KEY="$render_key" \
+		OWRT_REMOTE_REVERSE_TLS_SERVER_NAME="$(transport_value OWRT_REMOTE_REVERSE_TLS_SERVER_NAME)" \
+		OWRT_REMOTE_REALITY_SNI="$(transport_value OWRT_REMOTE_REALITY_SNI)" \
+		OWRT_REMOTE_REALITY_PRIVATE_KEY="$(transport_value OWRT_REMOTE_REALITY_PRIVATE_KEY)" \
+		OWRT_REMOTE_REALITY_PUBLIC_KEY="$(transport_value OWRT_REMOTE_REALITY_PUBLIC_KEY)" \
+		OWRT_REMOTE_REALITY_SHORT_ID="$(transport_value OWRT_REMOTE_REALITY_SHORT_ID)" \
+		OWRT_REMOTE_REALITY_TARGET="$(transport_value OWRT_REMOTE_REALITY_TARGET)" \
+		OWRT_REMOTE_REALITY_FINGERPRINT="$(transport_value OWRT_REMOTE_REALITY_FINGERPRINT)" \
+		"$HUB_DIR/owrt-remote-run.sh" render-xray \
 		--listen-host "$OWRT_REMOTE_XRAY_LISTEN_HOST" \
 		--listen-port "$OWRT_REMOTE_XRAY_LISTEN_PORT" \
-		--out "$OWRT_REMOTE_XRAY_CONFIG"
+		--out "$OWRT_REMOTE_XRAY_CONFIG" 2>&1)"
+	render_rc=$?
+	if [ "$render_rc" -ne 0 ]; then
+		# Причина печатается, а не прячется: иначе Xray просто «inactive».
+		warn "render-xray не сгенерировал $OWRT_REMOTE_XRAY_CONFIG (rc=$render_rc): $(printf '%s\n' "$render_log" | tail -n 3 | tr '\n' ' ')"
+		return "$render_rc"
+	fi
+	return 0
 }
 
 start_xray() {
@@ -693,15 +747,18 @@ start_xray() {
 		return 0
 	fi
 	if ! render_xray_config; then
-		warn "не удалось сгенерировать конфиг Xray: $OWRT_REMOTE_XRAY_CONFIG"
-		XRAY_STATE="ошибка генерации конфига"
+		# render_xray_config уже напечатал причину; повторяем только состояние.
+		XRAY_STATE="ошибка генерации конфига $OWRT_REMOTE_XRAY_CONFIG (причина выше)"
+		warn "Xray reverse не запускаю: $XRAY_STATE"
 		return 0
 	fi
 	xray_bin="$(xray_binary_path)"
 	if [ -n "$xray_bin" ]; then
 		if ! $SUDO "$xray_bin" run -test -config "$OWRT_REMOTE_XRAY_CONFIG" >/tmp/owrt-remote-xray-test.log 2>&1; then
-			warn "xray -test не прошёл: смотри /tmp/owrt-remote-xray-test.log"
-			XRAY_STATE="конфиг не прошёл xray -test"
+			# Причина, а не только путь к логу: иначе установка кончается
+			# молчаливым «Xray inactive».
+			warn "xray -test не прошёл: $(tail -n 3 /tmp/owrt-remote-xray-test.log 2>/dev/null | tr '\n' ' ')"
+			XRAY_STATE="конфиг не прошёл xray -test (/tmp/owrt-remote-xray-test.log)"
 			return 0
 		fi
 	fi
