@@ -103,18 +103,14 @@ class ReleaseNumberingTests(unittest.TestCase):
         script = (ROOT / 'files/usr/lib/owrt-remote/panel-update.sh').read_text(encoding='utf-8')
         self.assertIn(r'OWRT Hub v\([0-9][0-9]*\)', script)
 
-    def test_manifest_content_checks_pass_before_the_signature(self):
-        """The only remaining gate is the channel signature, not the content."""
+    def test_manifest_signature_verifies(self):
+        """The checked-in router-update.manifest.sig verifies the channel key."""
         script = ROOT / 'scripts/router-update-manifest.py'
         spec = importlib.util.spec_from_file_location('router_update_manifest', script)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        try:
-            from cryptography.exceptions import InvalidSignature
-        except ImportError:  # pragma: no cover - cryptography is a test dependency
-            self.skipTest('cryptography is not installed')
-        with self.assertRaises(InvalidSignature):
-            module.generate(check=True)
+        # Raises on stale content, a stale hub pin, or a bad channel signature.
+        module.generate(check=True)
 
 
 if __name__ == '__main__':
