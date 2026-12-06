@@ -21,14 +21,8 @@
 #                         если оператор размещает его отдельно от Hub.
 #     OWRT_CONFIG_FILE  — локальный файл с готовым конфигом (альтернатива URL).
 #
-#   Порядок работы:
-#     1) скачивает файлы агента с публичного репозитория;
-#     2) генерирует ключ локальной панели /etc/owrt-remote/web.key;
-#     3) прописывает минимальный UCI-конфиг (hub_url, hub_token, id, имя);
-#     4) получает полный конфиг туннеля (vless_uuid, ssh_vless_uuid, Reality
-#        параметры, vps_host) с Hub через GET /api/agent/config (Bearer-токен)
-#        и применяет его;
-#     5) готовит Xray, включает и перезапускает сервис, шлёт первый heartbeat.
+#   Сначала получает и проверяет полный конфиг, затем устанавливает агент,
+#   поднимает оба процесса watchdog и ждёт подтверждения от Hub.
 #
 #   Скрипт не содержит секретов: все токены и ключи передаются переменными
 #   окружения либо приходят из Hub. Публичный репозиторий:
@@ -47,9 +41,6 @@ OWRT_ROUTER_NAME="${OWRT_ROUTER_NAME:-}"
 OWRT_CONFIG_URL="${OWRT_CONFIG_URL:-}"
 OWRT_CONFIG_FILE="${OWRT_CONFIG_FILE:-}"
 
-CONFIG="owrtremote"
-SECTION="main"
-
 log()  { printf '%s\n' "$*"; }
 warn() { printf '[warn] %s\n' "$*" >&2; }
 die()  { printf '[error] %s\n' "$*" >&2; exit 1; }
@@ -59,30 +50,6 @@ slug() {
 	printf '%s' "$1" \
 		| tr '[:upper:]' '[:lower:]' \
 		| sed 's/[^a-z0-9_-]/-/g; s/-\{2,\}/-/g; s/^-//; s/-$//'
-}
-
-uci_has_section() {
-	uci -q get "$CONFIG.$SECTION" >/dev/null 2>&1
-}
-
-ensure_uci_section() {
-	# Современный ucode-uci в OpenWrt 25.x создаёт именованную секцию только
-	# через `uci set`; на старых версиях надёжнее сразу записать файл.
-	if uci_has_section; then
-		return 0
-	fi
-	if [ -e /etc/config/owrtremote ]; then
-		uci set "$CONFIG.$SECTION=remote" >/dev/null 2>&1 || true
-		if ! uci_has_section; then
-			die "не удалось создать секцию $CONFIG.$SECTION"
-		fi
-	else
-		printf "config remote 'main'\n" > /etc/config/owrtremote
-	fi
-}
-
-uci_set() {
-	uci set "$CONFIG.$SECTION.$1=$2"
 }
 
 # ---- 1. Проверки окружения -------------------------------------------------
@@ -104,29 +71,36 @@ log "name      : $OWRT_ROUTER_NAME"
 log "hub_url   : $OWRT_HUB_URL"
 log "install   : $OWRT_INSTALL_BASE"
 
-# ---- 2. Загрузка файлов агента ---------------------------------------------
-install_one() { # install_one <repo-path> <dest> <mode>
-	src="$1"; dst="$2"; mode="$3"
-	mkdir -p "$(dirname "$dst")"
-	log "  fetch $src"
-	tmp="$dst.tmp.$$"
-	curl -fsSL --retry 3 --retry-delay 2 -o "$tmp" "$OWRT_INSTALL_BASE/$src" \
-		|| die "не удалось скачать $OWRT_INSTALL_BASE/$src"
-	chmod "$mode" "$tmp"
-	mv -f "$tmp" "$dst"
-}
+case "$OWRT_ROUTER_ID" in
+	*[!a-z0-9_-]*) die "недопустимый идентификатор роутера" ;;
+esac
+umask 077
+stage="$(mktemp -d "${TMPDIR:-/tmp}/owrt-agent-install.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
+trap 'exit 1' INT TERM
+config_file="$stage/config"
+if [ -n "$OWRT_CONFIG_FILE" ]; then
+	cp "$OWRT_CONFIG_FILE" "$config_file" || die "не удалось прочитать конфиг"
+elif [ -n "$OWRT_CONFIG_URL" ]; then
+	curl -fsS --connect-timeout 10 --max-time 30 --retry 2 -o "$config_file" "$OWRT_CONFIG_URL" ||
+		die "не удалось получить конфиг туннеля"
+else
+	curl -fsS --connect-timeout 10 --max-time 30 --retry 2 \
+		-H "Authorization: Bearer $OWRT_HUB_TOKEN" -G --data-urlencode "id=$OWRT_ROUTER_ID" \
+		-o "$config_file" "${OWRT_HUB_URL%/}/api/agent/config" ||
+		die "Hub не выдал конфиг. Текущая конфигурация роутера сохранена."
+fi
 
-log "-- загрузка файлов агента --"
-while IFS='|' read -r src dst mode; do
-	case "$src" in ''|'#'*) continue ;; esac
-	install_one "$src" "$dst" "$mode"
-done <<'MANIFEST'
+# ---- 2. Загрузка файлов агента ---------------------------------------------
+install_list="$stage/files"
+cat >"$install_list" <<'MANIFEST'
 files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
 files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
 files/etc/hotplug.d/iface/99-owrt-remote|/etc/hotplug.d/iface/99-owrt-remote|755
 files/etc/owrt-remote/xray-trusted-catalog|/etc/owrt-remote/xray-trusted-catalog|644
 files/etc/owrt-remote/xray-trusted-catalog.sig|/etc/owrt-remote/xray-trusted-catalog.sig|644
 files/etc/owrt-remote/xray-update-public-key.pem|/etc/owrt-remote/xray-update-public-key.pem|644
+files/usr/lib/owrt-remote/apply-config.sh|/usr/lib/owrt-remote/apply-config.sh|644
 files/usr/lib/owrt-remote/control.sh|/usr/lib/owrt-remote/control.sh|755
 files/usr/lib/owrt-remote/tachyon.sh|/usr/lib/owrt-remote/tachyon.sh|755
 files/usr/lib/owrt-remote/wan.sh|/usr/lib/owrt-remote/wan.sh|755
@@ -143,100 +117,55 @@ files/www/luci-static/resources/owrt_remote_update.js|/www/luci-static/resources
 files/www/luci-static/resources/view/owrt_remote.js|/www/luci-static/resources/view/owrt_remote.js|644
 MANIFEST
 
+log "-- загрузка файлов агента --"
+while IFS='|' read -r src dst mode; do
+	mkdir -p "$stage/$(dirname "$src")"
+	curl -fsS --connect-timeout 10 --max-time 60 --retry 2 -o "$stage/$src" "$OWRT_INSTALL_BASE/$src" ||
+		die "не удалось скачать $src; установленные файлы сохранены"
+done <"$install_list"
+sh "$stage/files/usr/lib/owrt-remote/apply-config.sh" --check "$config_file" "$OWRT_ROUTER_ID" ||
+	die "Hub выдал неполный или неподдерживаемый конфиг"
+while IFS='|' read -r src dst mode; do
+	mkdir -p "$(dirname "$dst")"
+	tmp="$(mktemp "$dst.tmp.XXXXXX")"
+	cp "$stage/$src" "$tmp" && chmod "$mode" "$tmp" && mv -f "$tmp" "$dst" ||
+		die "не удалось установить $src"
+done <"$install_list"
+
 # ---- 3. Ключ локальной панели (web.key) ------------------------------------
 log "-- ключ панели web.key --"
 mkdir -p /etc/owrt-remote
 umask 077
 if [ ! -s /etc/owrt-remote/web.key ]; then
 	tmp="$(mktemp /etc/owrt-remote/.web.key.XXXXXX)"
-	trap 'rm -f "$tmp"' EXIT
 	dd if=/dev/urandom of="$tmp" bs=32 count=1 2>/dev/null
 	[ "$(wc -c <"$tmp")" -eq 32 ] || die "не хватило случайных байт для web.key"
 	key="$(sha256sum "$tmp")"; key="${key%% *}"
 	printf '%s\n' "$key" >"$tmp"
 	chmod 0600 "$tmp"
 	mv -f "$tmp" /etc/owrt-remote/web.key
-	trap - EXIT
 fi
 chmod 0600 /etc/owrt-remote/web.key
 
-# ---- 4. Минимальный UCI-конфиг ---------------------------------------------
-# До выдачи полного конфига туннель намеренно выключен (enabled=0), чтобы
-# сервис не крутил render-client вхолостую без vless_uuid.
-log "-- базовый конфиг uci ($CONFIG.$SECTION) --"
-ensure_uci_section
-
-uci_set enabled '0'
-uci_set router_id "$OWRT_ROUTER_ID"
-uci_set router_name "$OWRT_ROUTER_NAME"
-uci_set role 'node'
-uci_set hub_url "$OWRT_HUB_URL"
-uci_set hub_token "$OWRT_HUB_TOKEN"
-uci_set heartbeat_interval '30'
-uci_set xray_bin '/usr/bin/xray'
-uci_set xray_config '/etc/xray/owrt-remote-client.json'
-uci_set vps_host_mode 'auto'
-uci commit "$CONFIG"
-
-# ---- 5. Полный конфиг туннеля ----------------------------------------------
-apply_config_script() { # apply_config_script <file>
-	script="$1"
-	# Полный конфиг из Hub выполняет: uci set (vless_uuid, ssh_vless_uuid,
-	# reality_*, vps_host, enabled=1) -> uci commit -> render-client ->
-	# /etc/init.d/owrt-remote enable -> restart -> heartbeat.
-	log "-- подготовка Xray --"
-	owrt-remote prepare-xray || warn "prepare-xray не прошёл; Xray можно доставить позже из панели"
-	log "-- применение полного конфига --"
-	sh "$script" || die "не удалось применить конфиг туннеля ($script)"
-	return 0
-}
-
-config_file=""
-config_tmp=""
-
-if [ -n "$OWRT_CONFIG_FILE" ]; then
-	[ -r "$OWRT_CONFIG_FILE" ] || die "OWRT_CONFIG_FILE не найден: $OWRT_CONFIG_FILE"
-	config_file="$OWRT_CONFIG_FILE"
-elif [ -n "$OWRT_CONFIG_URL" ]; then
-	config_tmp="$(mktemp "${TMPDIR:-/tmp}/owrt-config.XXXXXX")"
-	trap 'rm -f "$config_tmp"' EXIT
-	log "-- загрузка конфига: $OWRT_CONFIG_URL --"
-	curl -fsSL --retry 3 --retry-delay 2 -o "$config_tmp" "$OWRT_CONFIG_URL" \
-		|| die "не удалось скачать конфиг с $OWRT_CONFIG_URL"
-	config_file="$config_tmp"
+log "-- подготовка Xray --"
+owrt-remote prepare-xray || die "не удалось подготовить Xray"
+log "-- применение полного конфига --"
+apply_log="$(mktemp "${TMPDIR:-/tmp}/owrt-agent-apply.XXXXXX")"
+log "Журнал применения и отката: $apply_log"
+# Restarting the reverse tunnel may end the current SSH session. Keep the
+# acceptance check and rollback independent of the calling connection.
+(
+	trap '' HUP
+	trap 'rm -rf "$stage"' EXIT
+	sh /usr/lib/owrt-remote/apply-config.sh --provision "$config_file" "$OWRT_ROUTER_ID" || exit $?
+	printf "%s\n" "Готово: Hub принял Heartbeat, watchdog работает."
+) </dev/null >"$apply_log" 2>&1 &
+worker=$!
+trap - EXIT
+if wait "$worker"; then
+	cat "$apply_log"
 else
-	# Основной путь: Hub сам отдаёт конфиг роутеру по его Bearer-токену.
-	config_tmp="$(mktemp "${TMPDIR:-/tmp}/owrt-config.XXXXXX")"
-	trap 'rm -f "$config_tmp"' EXIT
-	log "-- получение конфига с Hub --"
-	if curl -fsSL --retry 3 --retry-delay 2 \
-		-H "Authorization: Bearer $OWRT_HUB_TOKEN" \
-		-o "$config_tmp" \
-		"$OWRT_HUB_URL/api/agent/config"; then
-		config_file="$config_tmp"
-	else
-		warn "Hub не вернул конфиг туннеля (эндпоинт /api/agent/config недоступен)"
-		warn "файлы агента установлены; туннель заработает после того, как оператор применит конфиг через панель Hub"
-		config_file=""
-	fi
+	cat "$apply_log" >&2
+	die "настройка или подтверждение связи не прошли"
 fi
-
-if [ -n "$config_file" ]; then
-	apply_config_script "$config_file"
-fi
-
-# ---- 6. Регистрация --------------------------------------------------------
-log "-- heartbeat --"
-if owrt-remote heartbeat; then
-	log "Heartbeat: OK; роутер зарегистрирован в Hub."
-else
-	warn "первый heartbeat не прошёл (проверь hub_url/token, сеть и выдачу конфига)"
-fi
-
-log ""
-log "Готово."
 log "Панель Hub: $OWRT_HUB_URL"
-log "Локально:   LuCI > Services > OpenWrt Remote; статус: owrt-remote status"
-if [ -z "$config_file" ]; then
-	log "Внимание: конфиг туннеля ещё не применён — свяжись с оператором."
-fi

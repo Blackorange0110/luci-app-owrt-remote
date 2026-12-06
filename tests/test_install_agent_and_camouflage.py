@@ -22,14 +22,11 @@ class InstallAgentTests(unittest.TestCase):
                 self.assertIn(name + '="${' + name + ':-', AGENT)
         self.assertIn('нет OWRT_HUB_TOKEN', AGENT)
 
-    def test_writes_uci_and_generates_the_local_web_key(self):
-        for key in ('enabled', 'router_id', 'router_name', 'role', 'hub_url',
-                    'hub_token', 'heartbeat_interval', 'xray_bin', 'xray_config',
-                    'vps_host_mode'):
-            with self.subTest(key=key):
-                self.assertIn('uci_set %s ' % key, AGENT)
-        self.assertIn('uci commit "$CONFIG"', AGENT)
-        self.assertIn('/etc/owrt-remote/web.key', AGENT)
+    def test_provisions_only_after_config_validation(self):
+        check = AGENT.index(' --check "$config_file" "$OWRT_ROUTER_ID"')
+        self.assertLess(check, AGENT.index('mv -f "$tmp" "$dst"'))
+        self.assertIn('apply-config.sh --provision "$config_file" "$OWRT_ROUTER_ID"', AGENT)
+        self.assertIn("trap '' HUP", AGENT)
         self.assertIn('chmod 0600 /etc/owrt-remote/web.key', AGENT)
 
     def test_fetches_from_the_fork_and_never_from_upstream(self):
@@ -37,7 +34,7 @@ class InstallAgentTests(unittest.TestCase):
         self.assertNotIn('kzolotarev95', AGENT)
 
     def test_downloads_only_files_that_exist_in_the_tree(self):
-        block = AGENT.split('<<\'MANIFEST\'', 1)[1].split('MANIFEST', 1)[0]
+        block = AGENT.split("<<'MANIFEST'", 1)[1].split('MANIFEST', 1)[0]
         paths = [line.split('|')[0] for line in block.splitlines()
                  if line.strip() and not line.startswith('#')]
         self.assertTrue(paths)
