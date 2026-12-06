@@ -68,17 +68,17 @@ def wordmark_svg():
             '<title>BlackorangeHUB — Network Control Center</title>' + "".join(blocks) + '</svg>\n')
 
 
-def draw_mark(draw, x, y, size, color=ORANGE):
+def draw_mark(draw, x, y, size, color=ORANGE, stroke_boost=1.0, node_boost=1.0):
     def point(p):
         return x + size * p[0] / 108, y + size * p[1] / 108
-    width = max(1, round(3.6 * size / 108))
+    width = max(1, round(3.6 * size / 108 * stroke_boost))
     perimeter = [point(p) for p in NODES]
     draw.line(perimeter + perimeter[:1], fill=color, width=width, joint="curve")
     for p in NODES:
         draw.line((point(CENTER), point(p)), fill=color, width=width)
     for p in [*NODES, CENTER]:
         cx, cy = point(p)
-        radius = size * (10 if p == CENTER else 6) / 108
+        radius = size * (10 if p == CENTER else 6) / 108 * node_boost
         draw.ellipse((cx-radius, cy-radius, cx+radius, cy+radius), fill=color)
 
 
@@ -87,7 +87,11 @@ def bitmap(size, rounded=True):
     image = Image.new("RGBA", (side, side))
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((0, 0, side-1, side-1), radius=side * 24/108 if rounded else 0, fill=INK)
-    draw_mark(draw, 0, 0, side)
+    # The hairline mark washes out at 16 px. Thicken the strokes and enlarge the
+    # nodes for that resolution only; the approved geometry and palette stay fixed.
+    stroke_boost = 2.0 if size == 16 else 1.0
+    node_boost = 1.6 if size == 16 else 1.0
+    draw_mark(draw, 0, 0, side, stroke_boost=stroke_boost, node_boost=node_boost)
     return image.resize((size, size), Image.Resampling.LANCZOS)
 
 
@@ -254,8 +258,10 @@ def main():
         data = io.BytesIO()
         bitmap(size, rounded=name != 'apple-touch-icon.png').save(data, format='PNG', optimize=True)
         assets[name] = data.getvalue()
+    ico_sizes = [16, 32, 48, 64, 128, 256]
+    ico_frames = [bitmap(size) for size in ico_sizes]
     data = io.BytesIO()
-    bitmap(256).save(data, format='ICO', sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    ico_frames[-1].save(data, format='ICO', sizes=[(size, size) for size in ico_sizes], append_images=ico_frames[:-1])
     assets['favicon.ico'] = data.getvalue()
     for name, data in assets.items():
         outputs[ROOT / 'vps/static' / name] = data
