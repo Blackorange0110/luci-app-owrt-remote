@@ -264,8 +264,8 @@ const settled = page => page.waitForFunction(() => cardDetailsAnimations.size ==
           assert.equal(await link.isVisible(),owner,'owner-only '+href);
           if(owner){assert.equal(await link.getAttribute('target'),'_blank');assert.equal(await link.getAttribute('rel'),'noopener noreferrer');}
         }
-        assert.equal(await sidebar.locator('a[href="/donate/"]').getAttribute('target'),'_blank');
-        assert.equal(await sidebar.locator('a[href="https://t.me/+LZDsQJhUfcNhYWEy"]').getAttribute('target'),'_blank');
+        assert.equal(await sidebar.locator('a[href="/donate/"]').count(),0,'donate link removed');
+        assert.equal(await sidebar.locator('a[href="https://t.me/+LZDsQJhUfcNhYWEy"]').count(),0,'community link removed');
         if (scenario.mobile) await page.keyboard.press('Escape');
 
         const searchInput=page.locator(scenario.mobile?'#mobileRouterSearchInput':'#routerSearchInput');

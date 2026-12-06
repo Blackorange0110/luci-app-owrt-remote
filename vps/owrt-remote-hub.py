@@ -2964,7 +2964,7 @@ def web_manifest_json():
 
 
 def ios_hub_document_path(path):
-    return path in {"/", "/login", "/logout", "/donate", "/donate/", "/vps-terminal", "/vps-terminal/",
+    return path in {"/", "/login", "/logout", "/vps-terminal", "/vps-terminal/",
                     "/router-updates", "/router-updates/", "/ssh-key-manual/"} or path.startswith("/ssh/") or (
         path.startswith("/router/") and path.endswith(("/notes", "/config", "/xray-control")))
 
@@ -5893,14 +5893,14 @@ html[data-hub-design="winter"] .card::after{content:"";position:absolute;top:3px
 html[data-hub-design="winter"] :is(.seasonCard,.routerSearchCard,.authMenu,.hubUpdateConfirmCard,.diagnosticPanel,.wolPanel,.notesPreview,.offlinePopover){background:var(--panel);border-color:var(--line)}
 html[data-hub-design="winter"] :is(.toolbar,.routerGroupsPanel,.statCard,.metric,.hubUpdateConfirmMeta){background:linear-gradient(160deg,#b7edff0d,transparent),var(--panel);border-color:var(--line)}
 html[data-hub-design="winter"] :is(.badge,.btn,.links a,.seasonBtn,.routerSearchToggle,.routerGroupsToggle,.actionToggle,.cardDetailsToggle,.routerGroupHeading,.routerGroupChoice,.tag){color:var(--text);border-color:var(--line)}
-html[data-hub-design="winter"] :is(.appBanner,.nethavenTop){background:linear-gradient(120deg,#0b4361,#173452);color:#ecfaff;border-color:#7dd3fc80}
+html[data-hub-design="winter"] :is(.appBanner){background:linear-gradient(120deg,#0b4361,#173452);color:#ecfaff;border-color:#7dd3fc80}
 html[data-hub-design="winter"] :is(input,textarea,select){background:#102c43;color:var(--text);border-color:var(--line)}
 html[data-hub-design="winter"] :is(select option,#routerForm select option,#routerGroupFilter option){background:#102c43;color:var(--text)}
 html[data-hub-design="winter"] :is(.seasonLabel,.routerSearchTitle,.routerGroupHeading,.tag,.notesPreview span){color:#c9edff}
 :root[data-hub-design="lite"]{--bg:#0f172a;--panel:#182235;--panel2:#253247;--text:#f1f5f9;--muted:#bac7d8;--line:#42516a;--blue:#315b9b;--cyan:#93c5fd}
 html[data-hub-design="lite"] body{background:var(--bg)!important}
 html[data-hub-design="lite"] *,html[data-hub-design="lite"] *::before,html[data-hub-design="lite"] *::after{animation:none!important;transition:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;filter:none!important;box-shadow:none!important;text-shadow:none!important;scroll-behavior:auto!important}
-html[data-hub-design="lite"] body::before,html[data-hub-design="lite"] body::after,html[data-hub-design="lite"] :is(.appBanner,.nethavenTop,.modelLegendBadge)::before,html[data-hub-design="lite"] .seasonalFx{display:none!important}
+html[data-hub-design="lite"] body::before,html[data-hub-design="lite"] body::after,html[data-hub-design="lite"] :is(.appBanner,.modelLegendBadge)::before,html[data-hub-design="lite"] .seasonalFx{display:none!important}
 html[data-hub-design="lite"] :is(.card,.toolbar,.authMenu,.seasonCard,.routerSearchCard,.statCard,.routerGroupsPanel,.diagnosticPanel,.hubUpdateConfirmCard,.wolPanel,.notesPreview,.offlinePopover){background:var(--panel)!important}
 html[data-hub-design="lite"] :is(.metric,.tag,.routerGroupHeading,.badge,.links a,.hubUpdateConfirmMeta,.seasonBtn,.hubDesignChoice){background:var(--panel2);color:var(--text)}
 html[data-hub-design="lite"] :is(input,textarea,select,select option,#routerForm select option,#routerGroupFilter option){background:var(--panel);color:var(--text)}
@@ -7012,71 +7012,6 @@ def inject_hub_appearance(path, body, content_type):
     return text.encode("utf-8")
 
 
-def donate_payment_logos_html():
-    # Small inline vector marks keep the thank-you page self-contained.
-    return '''<div class="donatePaymentBlock">
-  <div class="donatePaymentBrands" role="img" aria-label="Логотипы: СБП, Сбер, Альфа-Банк, ВТБ, Т-Банк">
-    <span class="donatePaymentBrand paymentSbp"><svg width="23" height="24" viewBox="0 0 24 26" aria-hidden="true" focusable="false"><path fill="#5b57a2" d="M1 1l7 4v8L1 17z"/><path fill="#0d90cd" d="M1 1l7 12H1z"/><path fill="#e5234e" d="M8 5l7 4-7 4z"/><path fill="#f9b229" d="M15 9l8 4-8 4-7-4z"/><path fill="#72b22c" d="M8 13l7 4-7 4z"/><path fill="#00743e" d="M1 17l7-4v8l-7 4z"/><path fill="#0d90cd" d="M8 21l7-4v4l-7 4z"/></svg><span>СБП</span></span>
-    <span class="donatePaymentBrand paymentSber"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20.8 10a9 9 0 1 1-6.4-6.7" fill="none" stroke="#21a038" stroke-width="2.5" stroke-linecap="round"/><path d="M7 10.5l4.2 3.2L21 6.2" fill="none" stroke="#21a038" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>СБЕР</span></span>
-    <span class="donatePaymentBrand paymentAlfa"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="24" height="24" rx="2" fill="#ef3124"/><path fill="#fff" d="M10.3 4h3.4l4.5 13h-3.5l-.8-2.6h-4L9.1 17H5.8zm.4 7.8h2.4L12 7.5zM6 19h12v2H6z"/></svg><span>Альфа Банк</span></span>
-    <span class="donatePaymentBrand paymentVtb"><svg width="21" height="20" viewBox="0 0 24 20" aria-hidden="true" focusable="false"><path fill="#3980d9" d="M6 2h18l-2 4H4zM3 8h18l-2 4H1zM2 14h15l-2 4H0z"/></svg><span>ВТБ</span></span>
-    <span class="donatePaymentBrand paymentTbank"><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect width="24" height="24" rx="3" fill="#ffdd2d"/><path fill="#1b1b1b" d="M5 5h14v5h-4.5v10h-5V10H5z"/></svg><span>Т-БАНК</span></span>
-  </div>
-</div>'''
-
-
-def donate_html():
-    return f"""<!doctype html>
-<html lang="ru">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Поддержать разработку — Hub</title>
-{branding_head_tags()}
-<style>
-:root{{--bg:#140d21;--panel:#21192e;--panel2:#30243e;--text:#f7f2ff;--muted:#c4b5d5;--line:rgba(180,150,220,.25);--cyan:#67e8f9;--blue:#7c3aed}}
-*{{box-sizing:border-box}}
-body{{margin:0;min-height:100vh;min-height:100svh;display:grid;place-items:center;padding:24px;color:var(--text);background:radial-gradient(ellipse at 0 0,#4b2766,transparent 65%),radial-gradient(ellipse at 100% 100%,#222451,transparent 60%),var(--bg);font:14px/1.65 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}
-.donateCard{{position:relative;z-index:1;width:min(100%,560px);padding:30px;border:1px solid var(--line);border-radius:22px;background:var(--panel);box-shadow:0 20px 60px #0004;text-align:center}}
-.donateLinks{{display:grid;gap:10px;margin-bottom:22px}}
-.donateLinkCard{{display:grid;justify-items:center;gap:3px;padding:13px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);color:var(--text);text-decoration:none;overflow-wrap:anywhere;text-align:center;transition:border-color .15s ease,background .15s ease}}
-.donateLinkCard:hover{{border-color:var(--cyan)}}
-.donateLinkCard:focus-visible,.donateBack:focus-visible{{outline:2px solid var(--cyan);outline-offset:3px}}
-.donateLinkCard strong{{font-size:13px}}
-.donateLinkCard span{{color:var(--muted);font-size:13px}}
-.donateMessage p{{margin:0 0 12px}}
-.donateMessage p:last-child{{margin-bottom:0}}
-.donatePaymentBlock{{margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}}
-.donatePaymentBrands{{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px}}
-.donatePaymentBrand{{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:26px;color:var(--text);font-size:11px;font-weight:800;line-height:1.2;white-space:nowrap}}
-.donatePaymentBrand svg{{display:block;flex:none}}
-.paymentSber{{color:#36b65c}}.paymentAlfa{{color:#ef5045;font-size:10px}}
-.paymentVtb,.paymentTbank{{font-weight:900}}
-@media(max-width:400px){{.donatePaymentBrands{{gap:9px}}.donatePaymentBrand{{gap:4px;font-size:10px}}.paymentAlfa{{font-size:9px}}}}
-.donateFooter{{margin-top:24px;padding-top:16px;border-top:1px solid var(--line);text-align:center}}
-.donateBack{{color:var(--muted);font-size:13px;text-underline-offset:4px}}
-@media(max-width:600px){{body{{padding:12px}}.donateCard{{padding:22px 18px;border-radius:18px}}}}
-</style>
-{hub_design_head()}
-</head>
-<body>
-<main class="panel donateCard" aria-label="Поддержать разработку">
-  <div class="donateLinks">
-    <a class="donateLinkCard" href="https://donate.zks95.ugnss.ru" target="_blank" rel="noopener noreferrer"><strong>Основная ссылка:</strong><span>https://donate.zks95.ugnss.ru</span></a>
-    <a class="donateLinkCard" href="https://donate.zks95.ugnss.ru:8443" target="_blank" rel="noopener noreferrer"><strong>Резервная ссылка:</strong><span>https://donate.zks95.ugnss.ru:8443</span></a>
-  </div>
-  <div class="donateMessage">
-    <p><strong>Буду искренне благодарен за любой донат!</strong></p>
-    <p>Совершенно не важно, какая сумма - важна ваша поддержка. Даже небольшой вклад помогает развивать проект и двигаться дальше.</p>
-    <p>Спасибо каждому, кто рядом! Всех обнял! 🤝🚀</p>
-  </div>
-  {donate_payment_logos_html()}
-  <footer class="donateFooter"><a class="donateBack" href="/">Вернуться в Hub</a></footer>
-</main>
-</body>
-</html>"""
-
-
 # BEGIN EMBEDDED DASHBOARD DESIGN
 HUB_DEFAULT_PALETTE_CSS = r'''
 /* One default palette for every Hub page and the router companion panel. */
@@ -7283,7 +7218,6 @@ HUB_DASHBOARD_VANTAGE_CSS = r'''
 .hubDashboard .hubNavItem{border-radius:6px;min-height:36px;color:var(--muted)}
 .hubDashboard .hubNavItem.is-active,.hubDashboard .hubNavItem[aria-current="page"]{color:var(--cyan);background:color-mix(in srgb,var(--cyan) 10%,var(--bg));border-color:transparent;box-shadow:inset 2px 0 var(--cyan)}
 .hubDashboard .hubNavItem:hover{color:var(--text);background:var(--panel2)}
-.hubDashboard .hubNavItem.hubNavDonate,.hubDashboard .hubNavItem.hubNavDonate:hover,.hubDashboard .hubNavItem.hubNavDonate:focus-visible{color:var(--amber)}
 .hubDashboard .hubShellTopbar{min-height:53px;margin-bottom:19px;padding:0 0 14px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
 .hubDashboard #hubUpdateBtnDesktop,.hubDashboard #hubUpdateBtnMobile{border-radius:6px;background:var(--panel);border-color:var(--line)}
 .hubDashboard .hubVantageIntro{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 18px;min-width:0}
@@ -8414,9 +8348,6 @@ def hub_sidebar_html(username, is_owner):
         <button class="hubNavItem" data-hub-action="update" data-hub-owner type="button"{owner_hidden}>{icon('download')}<span>Обновление панели</span></button>
       </div>
     </details>
-    <div class="hubNavCaption">Сообщество</div>
-    <a class="hubNavItem" href="https://t.me/+LZDsQJhUfcNhYWEy" target="_blank" rel="noopener noreferrer">{icon('chat')}<span>NetHaven · чат</span></a>
-    <a class="hubNavItem hubNavDonate" href="/donate/" target="_blank" rel="noopener noreferrer">{icon('heart')}<span>Поддержать разработку</span></a>
   </nav>
   <div class="hubSidebarFooter"><div id="hubSidebarConnection" role="status"><i class="hubStateDot"></i>Подключение к Hub</div><button class="hubSidebarAccount" type="button" data-hub-action="access"><span class="hubAvatar">{html.escape((username or 'U')[:2].upper())}</span><span data-hub-username>{safe_username}</span></button><a class="hubSidebarAccount" href="/logout">Выйти из Hub</a></div>
 </aside>'''
@@ -8528,11 +8459,11 @@ html[data-hub-design="default"] .hubDashboard::before{inset:0;background:linear-
 .hubNavCaption{padding:12px 10px 5px;font-size:9px;letter-spacing:1px;text-transform:uppercase;color:var(--muted);opacity:.7}
 .hubDashboard .hubNavItem{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:34px;width:100%;margin:2px 0;padding:6px 9px;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--muted);font-size:12px;font-weight:550;line-height:1.35;text-align:left;text-decoration:none;box-shadow:none;white-space:normal}
 .hubNavItem>span{min-width:0}.hubNavItem .hubIcon{width:16px;height:16px}.hubDashboard .hubNavItem:hover,.hubDashboard .hubNavItem:focus-visible{color:var(--text);background:var(--panel2)}.hubDashboard .hubNavItem.is-active{color:var(--text);background:var(--panel2);border-color:var(--line)}.hubNavItem.is-active .hubIcon{color:var(--cyan)}
-.hubNavItem em{margin-left:auto;font-style:normal;font-size:10px;border-radius:4px;background:color-mix(in srgb,var(--cyan) 10%,transparent);color:var(--cyan);padding:0 5px}.hubDashboard .hubNavDonate{color:var(--amber);font-size:11px}
+.hubNavItem em{margin-left:auto;font-style:normal;font-size:10px;border-radius:4px;background:color-mix(in srgb,var(--cyan) 10%,transparent);color:var(--cyan);padding:0 5px}
 .hubSidebarFooter{flex-shrink:0;border-top:1px solid var(--line);padding:9px 8px 0;font-size:10px;color:var(--text)}.hubSidebarFooter small{display:block;color:var(--muted);font-size:9px;margin-top:4px}.hubStateDot{display:inline-block;width:6px;height:6px;flex:none;margin-right:5px;border-radius:50%;background:var(--green)}
 .hubSidebarAccount{display:flex;gap:8px;align-items:center;justify-content:flex-start;width:100%;min-width:0;margin-top:6px;padding:3px 0;border:0;background:none;color:var(--muted);box-shadow:none;text-align:left;font-size:10px}.hubSidebarAccount>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hubAvatar{display:grid;place-items:center;width:25px;height:25px;flex:none;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--cyan);font-size:10px;font-weight:600}
 .hubShellTopbar{position:relative;z-index:60;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.hubShellBreadcrumb{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);white-space:nowrap}.hubShellBreadcrumb b{font-weight:400;margin:0 8px;opacity:.45}.hubShellBreadcrumb strong{font-weight:550;color:var(--text)}.hubShellBreadcrumb .hubIcon{width:14px;height:14px}
-.hubShellTools{display:flex;align-items:center;gap:7px;min-width:0}.hubShellTools>div{min-width:0}.hubDashboard .headerActions{position:static;display:flex;align-items:center;gap:6px;width:auto;max-width:none;min-width:0;padding:0;grid-template-columns:none}.hubDashboard .headerActions>[id="vpsTerminalLink"],.hubDashboard .headerActions>[id="xrayReload"],.hubDashboard .headerActions>[id="xrayRestart"],.hubDashboard .headerActions>.donateLinkMobile{display:none!important}
+.hubShellTools{display:flex;align-items:center;gap:7px;min-width:0}.hubShellTools>div{min-width:0}.hubDashboard .headerActions{position:static;display:flex;align-items:center;gap:6px;width:auto;max-width:none;min-width:0;padding:0;grid-template-columns:none}.hubDashboard .headerActions>[id="vpsTerminalLink"],.hubDashboard .headerActions>[id="xrayReload"],.hubDashboard .headerActions>[id="xrayRestart"]{display:none!important}
 .hubDashboard :is(button,.btn,.badge){box-shadow:none;text-shadow:none}.hubDashboard :is(.btn,.badge,button.primary){background:var(--panel2);border:1px solid var(--line);border-radius:7px;color:var(--text);font-size:11px;font-weight:600;line-height:1.3;min-height:32px;padding:7px 11px}.hubDashboard .btn.disabled{color:var(--muted);opacity:.45}.hubDashboard button.primary,.hubDashboard .btn.primary{color:var(--text);background:color-mix(in srgb,var(--blue) 55%,var(--panel));border-color:color-mix(in srgb,var(--cyan) 35%,var(--line))}
 .hubDashboard .headerActions :is(.badge,.btn){width:auto;min-width:0;min-height:30px;padding:6px 9px;font-size:11px}.hubDashboard #authToggle{max-width:110px;overflow:hidden;text-overflow:ellipsis}.hubDashboard .authMenu{position:fixed;z-index:95;top:84px;right:24px;left:auto;width:min(640px,calc(100vw - 272px));max-height:calc(100dvh - 105px);padding:17px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 24px 64px #0006;backdrop-filter:none}.hubDashboard .authMenuClose{display:flex;top:0;right:0;min-height:30px;padding:5px 10px}.hubDashboard .authMenuHead{padding-right:90px;min-height:34px}.hubDashboard .authMenuHead h2{font-size:17px;margin:0}.hubDashboard .authMenu :is(.authGroup,.authRow,.sessionRow,.notifyRow,.authSecretValue,.authPill){background:var(--panel2);border-color:var(--line);color:var(--text)}.hubDashboard .authGroupSummary{padding:11px}.hubDashboard .authGroupTitle strong{font-size:13px;color:var(--text)}.hubDashboard :is(.authFlagPill,.sessionCurrent,.authSectionState){font-size:10px;min-height:25px}.hubDashboard .authGroupTitle span{font-size:11px}
 .hubDashboard #routerSearchDock,.hubDashboard #mobileRouterSearchDock{width:156px;min-width:0}.hubDashboard #seasonDock,.hubDashboard #mobileSeasonDock{width:86px;max-width:none;min-width:0}.hubDashboard :is(#routerSearchToggle,#mobileRouterSearchToggle,#seasonToggle,#mobileSeasonToggle,.hubUpdateButton){min-height:32px;width:100%;margin:0;padding:7px 9px;background:var(--panel2);border:1px solid var(--line);border-radius:7px;font-size:11px;font-weight:550;line-height:1.3;box-shadow:none}.hubDashboard #hubShellUpdateHost{width:166px}.hubDashboard .hubUpdateButton[data-update-state="current"]{background:color-mix(in srgb,var(--green) 9%,var(--panel));border-color:color-mix(in srgb,var(--green) 35%,var(--line));color:var(--green)}.hubDashboard .hubUpdateButton[data-update-state="available"]{background:color-mix(in srgb,var(--amber) 10%,var(--panel));border-color:color-mix(in srgb,var(--amber) 40%,var(--line));color:var(--amber)}
@@ -9117,7 +9048,7 @@ body::before{{content:"";position:fixed;inset:-25%;z-index:0;pointer-events:none
 @keyframes auraSpin{{from{{transform:rotate(0deg) scale(1)}}to{{transform:rotate(360deg) scale(1.08)}}}}
 .wrap{{position:relative;z-index:1;max-width:1220px;margin:0 auto;padding:22px}}.top{{display:grid;align-items:flex-start;justify-items:start;gap:8px;border-bottom:1px solid var(--line);padding:20px 0 18px}}
 .brand{{display:flex;align-items:center;gap:14px;width:100%;min-width:0}}
-h1{{margin:0;font-size:29px;line-height:1.2;letter-spacing:0}}.appBanner{{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;min-width:132px;padding:8px 14px;border:1px solid rgba(34,211,238,.38);border-radius:999px;background:linear-gradient(110deg,rgba(34,211,238,.14),rgba(124,58,237,.24),rgba(255,48,48,.14));color:#f3e8ff;text-decoration:none;font-weight:800;font-size:13px;line-height:1;white-space:nowrap;box-shadow:0 10px 24px rgba(124,58,237,.16),inset 0 1px 0 rgba(255,255,255,.10);overflow:hidden}}.appBanner::before{{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.20),transparent);transform:translateX(-120%);animation:bannerShine 6.2s ease-in-out infinite}}.appBanner span{{position:relative}}.appBannerVersion{{color:#ff3030;text-shadow:0 0 12px rgba(255,48,48,.35)}}.muted{{color:var(--muted)}}.top p{{margin:4px 0 0}}.links,.headerActions{{display:flex;align-items:center;gap:8px}}.links{{margin-top:0;flex-wrap:nowrap}}.links a,.badge{{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;min-width:132px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.08);color:#f3e8ff;text-decoration:none;font-weight:800;font-size:13px;line-height:1;white-space:nowrap;overflow:hidden}}.headerActions{{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-self:flex-start;justify-content:flex-start;align-content:flex-start;flex:1 1 auto;min-width:0;gap:8px;padding-top:0;max-width:none}}.headerActions .badge,.headerActions .btn{{width:100%;min-height:36px;min-width:0;padding:8px 10px;border-radius:999px;font-weight:800;font-size:12px;line-height:1;white-space:nowrap}}.headerActions .btn[href="/logout"]{{margin-left:0}}.badge{{background:rgba(255,255,255,.08);color:#f3e8ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}}.nethavenTop{{border-color:rgba(34,211,238,.46);background:linear-gradient(110deg,rgba(14,165,233,.20),rgba(168,85,247,.22),rgba(34,197,94,.14));color:#ecfeff;box-shadow:0 10px 24px rgba(14,165,233,.14),inset 0 1px 0 rgba(255,255,255,.10)}}.nethavenTop::before{{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.24),transparent);transform:translateX(-120%);animation:bannerShine 6.2s ease-in-out infinite;pointer-events:none}}.authToggle{{cursor:pointer}}.dot{{width:9px;height:9px;border-radius:999px;background:var(--red);box-shadow:0 0 13px rgba(255,48,48,.72)}}.dot.on{{background:var(--green);box-shadow:0 0 13px rgba(34,197,94,.75)}}.dot.warn{{background:var(--amber);box-shadow:0 0 13px rgba(245,158,11,.75)}}
+h1{{margin:0;font-size:29px;line-height:1.2;letter-spacing:0}}.appBanner{{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;min-width:132px;padding:8px 14px;border:1px solid rgba(34,211,238,.38);border-radius:999px;background:linear-gradient(110deg,rgba(34,211,238,.14),rgba(124,58,237,.24),rgba(255,48,48,.14));color:#f3e8ff;text-decoration:none;font-weight:800;font-size:13px;line-height:1;white-space:nowrap;box-shadow:0 10px 24px rgba(124,58,237,.16),inset 0 1px 0 rgba(255,255,255,.10);overflow:hidden}}.appBanner::before{{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.20),transparent);transform:translateX(-120%);animation:bannerShine 6.2s ease-in-out infinite}}.appBanner span{{position:relative}}.appBannerVersion{{color:#ff3030;text-shadow:0 0 12px rgba(255,48,48,.35)}}.muted{{color:var(--muted)}}.top p{{margin:4px 0 0}}.links,.headerActions{{display:flex;align-items:center;gap:8px}}.links{{margin-top:0;flex-wrap:nowrap}}.links a,.badge{{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:36px;min-width:132px;padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.08);color:#f3e8ff;text-decoration:none;font-weight:800;font-size:13px;line-height:1;white-space:nowrap;overflow:hidden}}.headerActions{{position:relative;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-self:flex-start;justify-content:flex-start;align-content:flex-start;flex:1 1 auto;min-width:0;gap:8px;padding-top:0;max-width:none}}.headerActions .badge,.headerActions .btn{{width:100%;min-height:36px;min-width:0;padding:8px 10px;border-radius:999px;font-weight:800;font-size:12px;line-height:1;white-space:nowrap}}.headerActions .btn[href="/logout"]{{margin-left:0}}.badge{{background:rgba(255,255,255,.08);color:#f3e8ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}}.authToggle{{cursor:pointer}}.dot{{width:9px;height:9px;border-radius:999px;background:var(--red);box-shadow:0 0 13px rgba(255,48,48,.72)}}.dot.on{{background:var(--green);box-shadow:0 0 13px rgba(34,197,94,.75)}}.dot.warn{{background:var(--amber);box-shadow:0 0 13px rgba(245,158,11,.75)}}
   .toolbar{{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(84px,.52fr) minmax(100px,.65fr) minmax(0,1fr) minmax(0,1fr) minmax(116px,.68fr);gap:8px;margin:18px 0;padding:14px 16px;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.045)),var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 18px 46px rgba(0,0,0,.20);backdrop-filter:blur(10px);width:100%;max-width:100%;box-sizing:border-box}}.toolbar>*{{width:100%;min-width:0}}.toolbar input,.toolbar select{{background:rgba(255,255,255,.08);border-color:var(--line);color:#f3e8ff;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}}.toolbar input::placeholder{{color:#b9adc9}}
 @media(min-width:681px){{
   #routerForm select,#routerGroupFilter{{color-scheme:dark}}
@@ -9230,11 +9161,8 @@ input,select{{min-width:0;border:1px solid var(--line);border-radius:8px;padding
   .hubUpdateConfirmActions{{gap:8px;margin-top:14px}}
   .hubUpdateConfirmActions button{{min-height:44px;padding:9px 8px;font-size:12px}}
 }}
-.desktopHeader .links .donateLink{{grid-column:1/span 2;min-width:0;max-width:none;min-height:36px;padding:8px 14px;font-size:13px;font-weight:800;line-height:1;white-space:normal;text-align:center}}
 .links a.appBanner{{border-color:rgba(34,211,238,.38);background:linear-gradient(110deg,rgba(34,211,238,.14),rgba(124,58,237,.24),rgba(255,48,48,.14));box-shadow:0 10px 24px rgba(124,58,237,.16),inset 0 1px 0 rgba(255,255,255,.10)}}
-.headerActions .donateLinkMobile{{display:none}}
-@media(min-width:681px) and (max-width:1100px){{.desktopHeaderBottom{{width:100%;grid-template-columns:repeat(4,minmax(0,1fr))}}.desktopHeader .links{{grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr))}}.desktopHeader .links .nethavenTop{{grid-column:3/span 2}}.desktopHeaderBottom>.headerActions{{grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr))}}}}
-@media(max-width:680px),(max-width:1024px) and (orientation:landscape) and (pointer:coarse){{.headerActions .donateLinkMobile{{display:flex;grid-column:1/-1;min-height:36px;padding:8px 12px;font-size:13px;font-weight:800;line-height:1}}}}
+@media(min-width:681px) and (max-width:1100px){{.desktopHeaderBottom{{width:100%;grid-template-columns:repeat(4,minmax(0,1fr))}}.desktopHeader .links{{grid-column:1/-1;grid-template-columns:repeat(4,minmax(0,1fr))}}.desktopHeaderBottom>.headerActions{{grid-column:1/-1;grid-template-columns:repeat(5,minmax(0,1fr))}}}}
 </style>
 {hub_design_head()}
 {hub_sidebar_css()}
@@ -9315,14 +9243,11 @@ input,select{{min-width:0;border:1px solid var(--line);border-radius:8px;padding
         </div>
         <div class="desktopHeaderBottom">
           <div class="links">
-            <a class="appBanner donateLink" href="/donate/" target="_blank" rel="noopener noreferrer"><span>Поддержать разработку</span></a>
-            <a class="nethavenTop" href="https://t.me/+LZDsQJhUfcNhYWEy" target="_blank" rel="noopener noreferrer">NetHaven VPN</a>
           </div>
           <div class="headerActions">
             <a class="badge" id="vpsTerminalLink" href="/vps-terminal/" target="_blank" rel="noopener noreferrer" {'hidden' if not is_owner else ''}>Терминал VPS</a>
             <button class="badge" id="xrayReload" type="button" {'hidden' if not is_owner else ''}>Обновить Xray CFG</button>
             <button class="badge" id="xrayRestart" type="button" {'hidden' if not is_owner else ''}>Рестарт Xray VPS</button>
-            <a class="badge donateLinkMobile" href="/donate/" target="_blank" rel="noopener noreferrer">Поддержать разработку</a>
             <button class="badge authToggle" id="authToggle" type="button">{safe_username}</button>
             <a class="btn" href="/logout">Выйти</a>
             <div class="authMenu" id="authMenu" role="dialog" aria-modal="true" aria-labelledby="authMenuTitle" hidden>
@@ -23396,9 +23321,6 @@ exit 127
             return
         if path == "/ssh-key-manual/":
             self.send_bytes(200, ssh_key_manual_html().encode("utf-8"), "text/html; charset=utf-8")
-            return
-        if path in ("/donate", "/donate/"):
-            self.send_bytes(200, donate_html().encode("utf-8"), "text/html; charset=utf-8")
             return
         if path == "/logout":
             revoke_hub_session(token=self.current_session_token())
