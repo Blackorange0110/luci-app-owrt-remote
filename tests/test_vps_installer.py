@@ -82,7 +82,10 @@ class PortConfigFeatureTests(unittest.TestCase):
     def test_preflight_rejects_busy_ports_before_writing_configs(self):
         self.assertIn('port_conflict()', INSTALL)
         self.assertIn('check_port()', INSTALL)
-        self.assertIn("ss -Hln", INSTALL)
+        # -t обязателен: смешанный вывод `ss -Hln` (iproute2 6.1) добавляет
+        # колонку Netid, и awk берёт Send-Q вместо локального адреса.
+        self.assertIn("ss -Hltn", INSTALL)
+        self.assertNotIn("ss -Hln ", INSTALL)
         install_body = INSTALL.split('do_install() {', 1)[1]
         self.assertLess(install_body.index('\tpreflight\n'),
                         install_body.index('\twrite_hub_env\n'))

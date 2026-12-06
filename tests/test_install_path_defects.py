@@ -1703,6 +1703,84 @@ class PanelUrlReportTests(unittest.TestCase):
 
 
 @unittest.skipUnless(SH, 'POSIX shell required')
+class BusyPortPreflightTests(unittest.TestCase):
+    """D11: префлайт не видел занятый TCP-порт и объявлял его свободным.
+
+    Приёмка в VM на 802aba4 (Ubuntu 24.04, iproute2 6.1): `ss -Hln` печатает
+    смешанный вывод tcp/udp/nl/u_str с колонкой Netid,
+
+        tcp LISTEN 0      5          127.0.0.1:8445       0.0.0.0:*
+        nl  UNCONN 0      0                rtnl:kernel                 *
+
+    поэтому `awk '{print $4}'` отдаёт Send-Q (5), а не локальный адрес, и
+    `grep -Eq '[:.]8445$'` не срабатывает. Стаб `ss` здесь ведёт себя как
+    настоящий: с `-t` в аргументах печатает только TCP (без Netid), без `-t` —
+    смешанный вывод с Netid, поэтому тест краснеет и на возврате бага.
+    """
+
+    SS_STUB = '''
+tcp=0
+for arg in "$@"; do
+	case "$arg" in
+		-*t*) tcp=1 ;;
+	esac
+done
+if [ "$tcp" = 1 ]; then
+	printf 'LISTEN 0 5 %(local)s 0.0.0.0:*\\n'
+	printf 'LISTEN 0 128 0.0.0.0:2222 0.0.0.0:*\\n'
+else
+	printf 'tcp LISTEN 0 5 %(local)s 0.0.0.0:*\\n'
+	printf 'udp UNCONN 0 0 0.0.0.0:68 0.0.0.0:*\\n'
+	printf 'nl UNCONN 0 0 rtnl:kernel 0 0\\n'
+fi
+'''
+
+    PORT = 8445
+
+    def script(self, *, local='127.0.0.1:8445', port=PORT, netid_mutation=False):
+        functions = extract(INSTALL, 'port_conflict', 'check_port')
+        if netid_mutation:
+            # Негативный контроль: ровно то, что было до фикса. Мутация
+            # проверяется assertIn, чтобы она не выродилась в no-op.
+            self.assertIn('ss -Hltn', functions)
+            functions = functions.replace('ss -Hltn', 'ss -Hln')
+        runner = '( check_port %d "слушатель Xray reverse" ); printf "rc=%%s\\n" "$?"\n' % port
+        return (PRELUDE + STUB_PRELUDE +
+                stub('ss', self.SS_STUB % {'local': local}) +
+                functions + runner)
+
+    def test_busy_port_is_reported_with_the_realistic_mixed_output(self):
+        result = run(self.script())
+        self.assertIn('rc=1', result.stdout, result.stdout + result.stderr)
+        self.assertIn('порт 8445 занят другой службой', result.stderr)
+
+    def test_free_port_is_not_reported_as_busy(self):
+        # Стаб печатает чужой порт: проверяемый порт свободен.
+        result = run(self.script(local='127.0.0.1:9999'))
+        self.assertIn('rc=0', result.stdout, result.stdout + result.stderr)
+        self.assertNotIn('занят другой службой', result.stderr)
+
+    def test_negative_control_the_netid_column_hides_the_conflict(self):
+        # Мутация продукта `-Hltn` → `-Hln`: занятый порт снова «свободен».
+        result = run(self.script(netid_mutation=True))
+        self.assertIn('rc=0', result.stdout, result.stdout + result.stderr)
+        self.assertNotIn('занят другой службой', result.stderr)
+
+    def test_ipv6_and_wildcard_listeners_still_match(self):
+        for local in ('[::]:8445', ':::8445', '*:8445', '0.0.0.0:8445'):
+            with self.subTest(local=local):
+                result = run(self.script(local=local))
+                self.assertIn('rc=1', result.stdout, local + result.stdout + result.stderr)
+                self.assertIn('порт 8445 занят другой службой', result.stderr)
+
+    def test_preflight_asks_ss_for_tcp_only(self):
+        # Заголовок не нужен (-H), нужен только TCP (-t): иначе Netid сдвигает
+        # колонки и awk берёт Send-Q.
+        self.assertIn('ss -Hltn', INSTALL)
+        self.assertNotIn('ss -Hln ', INSTALL)
+
+
+@unittest.skipUnless(SH, 'POSIX shell required')
 class ShellSyntaxTests(unittest.TestCase):
     def test_touched_scripts_parse(self):
         for relative in ('vps/install.sh', 'vps/enable-https.sh', 'vps/uninstall-vps.sh'):

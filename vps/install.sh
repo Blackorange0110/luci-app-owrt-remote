@@ -254,7 +254,11 @@ EOF
 port_conflict() { # port_conflict <port> — вернуть 0 если занят чужой службой
 	port="$1"
 	if command -v ss >/dev/null 2>&1; then
-		if $SUDO ss -Hln 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"; then
+		# Только TCP (`-t`) и без заголовка (`-H`): с `-Hln` iproute2 6.1
+		# (Ubuntu 24.04) печатает смешанный вывод tcp/udp/nl/u_str с колонкой
+		# Netid, `awk '{print $4}'` берёт Send-Q вместо локального адреса, и
+		# занятый порт объявлялся свободным (VM-ACCEPT D11).
+		if $SUDO ss -Hltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"; then
 			return 0
 		fi
 	elif command -v lsof >/dev/null 2>&1; then
