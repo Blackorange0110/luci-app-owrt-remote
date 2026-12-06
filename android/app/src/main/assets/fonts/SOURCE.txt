@@ -9,3 +9,7 @@ https://raw.githubusercontent.com/google/fonts/main/ofl/inter/Inter%5Bopsz%2Cwgh
 Original filename: Inter[opsz,wght].ttf
 Asset filename: Inter.ttf (unmodified font contents)
 SHA-256: 29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031
+JetBrains Mono Regular, upstream release v2.304.
+Source: https://github.com/JetBrains/JetBrainsMono/tree/v2.304/fonts/ttf
+License: SIL Open Font License 1.1; see OFL-JetBrainsMono.txt.
+The web/CGI build embeds local Latin and Cyrillic WOFF2 subsets of both fonts.

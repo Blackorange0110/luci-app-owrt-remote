@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
 
   @Override
   public void onCreate(Bundle state) {
+    setTheme(R.style.AppTheme);
     super.onCreate(state);
     prefs = getSharedPreferences("native_design", MODE_PRIVATE);
     ui = new NativeUi(this, prefs.getBoolean("winter", false));

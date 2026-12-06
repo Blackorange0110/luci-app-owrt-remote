@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -643,7 +642,7 @@ public final class NativeRouterActivity extends Activity {
 
   private TextView monospace(String value) {
     TextView view = ui.text(value, 14, false);
-    view.setTypeface(Typeface.MONOSPACE);
+    view.setTypeface(ui.mono);
     view.setGravity(Gravity.START | Gravity.TOP);
     view.setTextColor(ui.GREEN);
     view.setTextIsSelectable(true);

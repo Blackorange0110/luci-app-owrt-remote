@@ -1,0 +1,7 @@
+<resources>
+    <style name="AppLaunchTheme" parent="AppTheme">
+        <item name="android:windowSplashScreenBackground">@color/hub_brand_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenBrandingImage">@drawable/blackorange_splash_wordmark</item>
+    </style>
+</resources>

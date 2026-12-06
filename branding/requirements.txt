@@ -1,0 +1,9 @@
+# Pinned generator dependencies for reproducible Brand Core output.
+# Install with:  python -m pip install -r branding/requirements.txt
+#
+# These exact versions produce the committed assets (scripts/build-hub-branding.py
+# --check passes). fontTools varies its woff2/Brotli output across releases, so do
+# not bump these without re-running --check on every generated file.
+Pillow==13.0.0
+fonttools==4.69.1
+Brotli==1.2.1

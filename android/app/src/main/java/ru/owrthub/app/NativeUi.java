@@ -41,8 +41,8 @@ public final class NativeUi {
   }
 
   public final Context context;
-  public final Typeface regular, medium, semibold, bold;
-  private static Typeface cachedRegular, cachedMedium, cachedSemibold, cachedBold;
+  public final Typeface regular, medium, semibold, bold, mono;
+  private static Typeface cachedRegular, cachedMedium, cachedSemibold, cachedBold, cachedMono;
   public final int BG, PANEL, PANEL2, LINE, TEXT, MUTED, BLUE, SOFT, GREEN, RED, AMBER;
   // Lower-case aliases make screen composition readable without duplicating the palette.
   public final int bg, panel, panel2, line, foreground, muted, blue, soft, green, red, amber;
@@ -59,22 +59,24 @@ public final class NativeUi {
         cachedMedium = loadTypeface(context, 500, "sans-serif-medium");
         cachedSemibold = loadTypeface(context, 600, "sans-serif-medium");
         cachedBold = loadTypeface(context, 700, "sans-serif-bold");
+        cachedMono = Typeface.createFromAsset(context.getAssets(), "fonts/JetBrainsMono-Regular.ttf");
       }
     }
     regular = cachedRegular;
     medium = cachedMedium;
     semibold = cachedSemibold;
     bold = cachedBold;
-    BG = color(winter ? "#061426" : "#0d0e10");
-    PANEL = color(winter ? "#0c2238" : "#15171a");
-    PANEL2 = color(winter ? "#16324b" : "#1a1d21");
-    LINE = color(winter ? "#31516a" : "#292d33");
-    TEXT = color(winter ? "#ecf9ff" : "#e8eaed");
-    MUTED = color(winter ? "#a9c9dd" : "#9097a2");
-    BLUE = color(winter ? "#7dd3fc" : "#c5ed34");
-    GREEN = color("#49cbb1");
-    RED = BRIGHT_RED;
-    AMBER = color("#e8ba66");
+    mono = cachedMono;
+    BG = winter ? color("#061426") : context.getColor(R.color.hub_brand_background);
+    PANEL = winter ? color("#0c2238") : context.getColor(R.color.hub_surface);
+    PANEL2 = winter ? color("#16324b") : context.getColor(R.color.hub_surface);
+    LINE = winter ? color("#31516a") : context.getColor(R.color.hub_border);
+    TEXT = winter ? color("#ecf9ff") : context.getColor(R.color.hub_text);
+    MUTED = winter ? color("#a9c9dd") : context.getColor(R.color.hub_muted);
+    BLUE = winter ? color("#7dd3fc") : context.getColor(R.color.hub_brand_accent);
+    GREEN = context.getColor(R.color.hub_online);
+    RED = context.getColor(R.color.hub_offline);
+    AMBER = context.getColor(R.color.hub_warning);
     SOFT = alpha(BLUE, 0.09f);
     bg = BG;
     panel = PANEL;
@@ -329,7 +331,7 @@ public final class NativeUi {
     button.setStateListAnimator(null);
     int fill =
         style == Style.PRIMARY
-            ? alpha(BLUE, .12f)
+            ? context.getColor(R.color.hub_brand_accent)
             : style == Style.DANGER
                 ? alpha(RED, 0.08f)
                 : style == Style.QUIET ? Color.TRANSPARENT : PANEL2;
@@ -339,7 +341,7 @@ public final class NativeUi {
             : style == Style.DANGER
                 ? alpha(RED, 0.3f)
                 : style == Style.QUIET ? Color.TRANSPARENT : LINE;
-    int ink = style == Style.PRIMARY ? BLUE : style == Style.DANGER ? RED : TEXT;
+    int ink = style == Style.PRIMARY ? context.getColor(R.color.hub_brand_background) : style == Style.DANGER ? RED : TEXT;
     StateListDrawable backgrounds = new StateListDrawable();
     backgrounds.addState(
         new int[] {-android.R.attr.state_enabled}, shape(alpha(fill, 0.4f), alpha(LINE, 0.5f), 12));
