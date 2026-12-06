@@ -1,6 +1,6 @@
 # BlackorangeHUB для Android
 
-[Скачать 0.3.16-v201 (debug APK)](BlackorangeHUB-Android-0.3.16-v201-debug.apk?raw=true) · [SHA-256](SHA256SUMS) · [Документация Android](../README.md)
+[Скачать 0.3.17-v201 (debug APK)](BlackorangeHUB-Android-0.3.17-v201-debug.apk?raw=true) · [SHA-256](SHA256SUMS) · [Документация Android](../README.md)
 
 Тестовая сборка с фирменным значком и экраном запуска BlackorangeHUB. Android 8.0+, пакет `ru.owrthub.app`. Укажите адрес своего HTTPS Hub после установки.
 

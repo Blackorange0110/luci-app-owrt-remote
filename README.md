@@ -78,7 +78,7 @@ HTTPS Hub. В приложении доступны дашборд, карта, 
 уведомления, SSH-консоль, заметки и Wake-on-LAN. LuCI открывается во встроенном
 браузере инструментов.
 
-[Скачать Android APK 0.3.16-v201 (тестовая сборка)](android/apk/BlackorangeHUB-Android-0.3.16-v201-debug.apk?raw=true) ·
+[Скачать Android APK 0.3.17-v201 (тестовая сборка)](android/apk/BlackorangeHUB-Android-0.3.17-v201-debug.apk?raw=true) ·
 [Контрольные суммы](android/apk/SHA256SUMS) ·
 [Возможности и сборка приложения](android/README.md)
 
