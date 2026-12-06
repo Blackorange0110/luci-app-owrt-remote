@@ -37,6 +37,18 @@ const pages=JSON.parse(fs.readFileSync(path.join(out,'pages.json'),'utf8'));
    }
    await page.evaluate(()=>document.documentElement.dataset.hubDesign='default');
    if(route==='/'){
+    const wolFields = await page.evaluate(() => {
+      const router = {id: 'wol-autofill-fixture'};
+      localStorage.setItem(wolPasswordKey(router.id), 'test-only-ssh-password');
+      const closed = renderWolPanelResponsive(router);
+      setWolState(router.id, {open: true});
+      const content = document.createElement('template');
+      content.innerHTML = renderWolPanelResponsive(router);
+      const field = content.content.querySelector('[data-wol-password]');
+      localStorage.removeItem(wolPasswordKey(router.id));
+      return {closed, value: field?.value, autocomplete: field?.autocomplete};
+    });
+    assert.deepEqual(wolFields, {closed: '', value: 'test-only-ssh-password', autocomplete: 'off'});
     const header=page.locator(width>680?'.desktopHeader':'.hubShellControlsRow').first();
     assert.match(await header.evaluate(el=>getComputedStyle(el).backgroundImage),/data:image\/svg\+xml/,'normal mode uses a local wave');
     await page.evaluate(()=>document.documentElement.dataset.hubDesign='lite');

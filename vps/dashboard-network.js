@@ -21,8 +21,7 @@
     svg.setAttribute('class', 'hubNetworkIconSvg');
     svg.setAttribute('aria-hidden', 'true');
     var path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', kind === 'hub' ? 'M21 12a9 9 0 1 0-18 0a9 9 0 1 0 18 0M8 14l4-9v6h4l-4 8v-5z' :
-      kind === 'browser' ? 'M3 4h18v15H3zM3 8h18M6 6h.1M9 6h.1M10 12l-3 2 3 2M14 12l3 2-3 2' :
+    path.setAttribute('d', kind === 'browser' ? 'M3 4h18v15H3zM3 8h18M6 6h.1M9 6h.1M10 12l-3 2 3 2M14 12l3 2-3 2' :
       kind === 'network' ? 'M9 3h6v6H9zM2 16h6v6H2zM16 16h6v6h-6zM12 9v4M5 16v-3h14v3' :
       'M3 13h18v7H3zM7 13V8M17 13V8M6 6a9 9 0 0 1 12 0M9 9a5 5 0 0 1 6 0M7 17h.1M11 17h.1');
     svg.appendChild(path);
@@ -78,7 +77,13 @@
     var browser = element(document, 'div', 'hubNetworkNode hubNetworkBrowser');
     browser.append(icon(document, 'browser'), nodeCopy(document, 'ПАНЕЛЬ УПРАВЛЕНИЯ', 'Ваш браузер', 'Подключение к Hub'));
     var hub = element(document, 'div', 'hubNetworkNode hubNetworkHub');
-    hub.append(icon(document, 'hub'), nodeCopy(document, 'ЦЕНТР УПРАВЛЕНИЯ', 'VPS · OWRT Hub', 'Статусы от агентов'));
+    if (options.hubMark) {
+      var mark = element(document, 'span', 'hubNetworkIcon hubNetworkBrandMark');
+      mark.setAttribute('aria-hidden', 'true');
+      mark.append(options.hubMark.cloneNode(true));
+      hub.append(mark);
+    }
+    hub.append(nodeCopy(document, 'ЦЕНТР УПРАВЛЕНИЯ', 'BlackorangeHUB', 'Статусы от агентов'));
     var branches = element(document, 'div', 'hubNetworkBranches');
     branches.id = mapId + '-routers';
     branches.setAttribute('role', 'list');

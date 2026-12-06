@@ -7,11 +7,12 @@ const output = path.resolve('.test-output/dashboard-network');
 fs.mkdirSync(output, {recursive:true});
 const css = fs.readFileSync(path.resolve('vps/dashboard-network.css'),'utf8');
 const js = fs.readFileSync(path.resolve('vps/dashboard-network.js'),'utf8');
+const brandMark = fs.readFileSync(path.resolve('vps/static/blackorangehub-mark.svg'),'utf8');
 const html = '<!doctype html><html lang="ru"><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
   ':root{color-scheme:dark;--panel:#15171a;--panel2:#1a1d21;--line:#2a2e34;--text:#e8eaed;--muted:#8b929d;--cyan:#c5ed34;--green:#49cbb1;--red:#ec8f9c}' +
   '*{box-sizing:border-box}body{margin:0;background:#0d0e10;color:var(--text);font:13px system-ui,sans-serif}#host{max-width:1180px;margin:16px auto;padding:0 10px}button{font:inherit;cursor:pointer}' + css +
-  '</style></head><body class="hubDashboard"><main id="host"></main><script>' + js + '</script><script>' +
-  'window.opens=[];window.fixtureMap=createHubNetworkMap("#host",{onOpenRouter:(id,row)=>opens.push({id,name:row.name,seen:row.last_seen})});' +
+  '</style></head><body class="hubDashboard"><template id="brand-mark">' + brandMark + '</template><main id="host"></main><script>' + js + '</script><script>' +
+  'window.opens=[];window.fixtureMap=createHubNetworkMap("#host",{hubMark:document.querySelector("#brand-mark").content.querySelector("svg"),onOpenRouter:(id,row)=>opens.push({id,name:row.name,seen:row.last_seen})});' +
   '</script></body></html>';
 
 (async()=>{
@@ -40,6 +41,8 @@ const html = '<!doctype html><html lang="ru"><head><meta name="viewport" content
       assert.equal(await page.locator('.hubNetworkToggle').textContent(),'Показать все');
       assert.equal(await page.locator('.hubNetworkCount').textContent(),'Показано 7 из 18');
       assert.deepEqual(await page.locator('.hubNetworkBranch').evaluateAll(nodes=>nodes.map(el=>el.dataset.routerId)),routers.slice(0,7).map(r=>r.id));
+      assert.equal(await page.locator('.hubNetworkHub .hubNetworkNodeName').textContent(),'BlackorangeHUB');
+      assert.equal(await page.locator('.hubNetworkHub .hubNetworkBrandMark svg').isVisible(),true);
       assert.equal(await page.locator('.hubNetwork img').count(),0);
       assert.equal(await page.evaluate(()=>window.networkInjected===true),false);
       assert.equal(await page.locator('.hubNetworkFootHelp,.hubNetworkFootXray').count(),0);
