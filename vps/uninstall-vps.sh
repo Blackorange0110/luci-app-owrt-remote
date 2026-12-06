@@ -59,6 +59,14 @@ main() {
 	$SUDO rm -rf /etc/systemd/system/owrt-remote.service.d
 	$SUDO rm -f /etc/letsencrypt/renewal-hooks/deploy/owrt-remote-restart.sh
 	$SUDO rm -f /etc/nginx/conf.d/owrt-remote-map.conf
+	$SUDO rm -f /etc/nginx/conf.d/owrt-remote-status.conf
+	$SUDO rm -f /etc/nginx/modules-enabled/99-owrt-remote-stream.conf
+	# Устаревшие файлы прежних установщиков: если они остались, nginx получает
+	# дубли (второй default_server, второй stream на 443, второй блок на 9443).
+	$SUDO rm -f /etc/nginx/conf.d/owrt-remote.conf
+	$SUDO rm -f /etc/nginx/stream.d/owrt-remote.conf
+	$SUDO rm -f /etc/nginx/conf.d/status-camouflage.conf
+	$SUDO rmdir /etc/nginx/stream.d >/dev/null 2>&1 || true
 	$SUDO rm -f /etc/nginx/sites-enabled/owrt-remote
 	$SUDO rm -f /etc/nginx/sites-available/owrt-remote
 	$SUDO rm -rf /opt/owrt-remote
@@ -93,6 +101,8 @@ main() {
 	info "  /etc/systemd/system/owrt-remote.service.d"
 	info "  /etc/letsencrypt/renewal-hooks/deploy/owrt-remote-restart.sh"
 	info "  /etc/nginx/conf.d/owrt-remote-map.conf"
+	info "  /etc/nginx/conf.d/owrt-remote-status.conf"
+	info "  /etc/nginx/modules-enabled/99-owrt-remote-stream.conf"
 	info "  /etc/nginx/sites-enabled/owrt-remote"
 	info "  /etc/nginx/sites-available/owrt-remote"
 	info "  /etc/xray/owrt-remote.json"

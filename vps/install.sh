@@ -54,6 +54,9 @@ RESET_LOGIN="${RESET_LOGIN:-1}"
 HUB_CONFIRM="${HUB_CONFIRM:-0}"
 # AUTO_HTTPS=0 оставляет панель на HTTP и печатает ручную команду HTTPS.
 AUTO_HTTPS="${AUTO_HTTPS:-1}"
+# UFW: auto — открыть нужные порты и включить firewall (SSH открывается
+# первым); keep — только правила, если ufw уже включён; off — не трогать ufw.
+OWRT_REMOTE_UFW="${OWRT_REMOTE_UFW:-auto}"
 
 if [ "$(id -u)" -eq 0 ]; then SUDO=""; else SUDO="sudo"; fi
 
@@ -204,6 +207,9 @@ OWRT_REMOTE_PANEL_TLS_PORT=${OWRT_REMOTE_PANEL_TLS_PORT:-8444}
 OWRT_REMOTE_REVERSE_TLS_CERT=${OWRT_REMOTE_REVERSE_TLS_CERT:-}
 OWRT_REMOTE_REVERSE_TLS_KEY=${OWRT_REMOTE_REVERSE_TLS_KEY:-}
 OWRT_REMOTE_REVERSE_TLS_SERVER_NAME=${OWRT_REMOTE_REVERSE_TLS_SERVER_NAME:-}
+
+# Firewall (только установщик): auto | keep | off
+OWRT_REMOTE_UFW=${OWRT_REMOTE_UFW}
 EOF
 	$SUDO chmod 600 "$HUB_ENV"
 	info "Записан $HUB_ENV"
@@ -289,6 +295,23 @@ install_packages() {
 }
 
 # ---- 5. Xray ---------------------------------------------------------------
+take_over_foreign_xray_unit() {
+	# Официальный установщик XTLS ставит и запускает свой xray.service со своим
+	# /usr/local/etc/xray/config.json. Наш owrt-remote-xray запускает тот же
+	# бинарник с нашим конфигом: два менеджера одного бинарника конкурируют за
+	# порты и за /usr/local/etc/xray. Чужой юнит отключаю и маскирую, файл
+	# остаётся на месте (вернуть: systemctl unmask xray).
+	[ "$OWRT_REMOTE_XRAY_MODE" = "managed" ] || return 0
+	command -v systemctl >/dev/null 2>&1 || return 0
+	systemctl cat xray.service >/dev/null 2>&1 || return 0
+	$SUDO systemctl disable --now xray >/dev/null 2>&1 || true
+	if $SUDO systemctl mask xray >/dev/null 2>&1; then
+		info "Штатный xray.service официального установщика отключён и замаскирован: Xray управляет только ${OWRT_REMOTE_XRAY_SERVICE}. Вернуть: sudo systemctl unmask xray"
+	else
+		warn "не смог замаскировать xray.service: два юнита Xray могут конкурировать за конфиг и порты"
+	fi
+}
+
 install_xray() {
 	case "$OWRT_REMOTE_XRAY_MODE" in
 		reuse)
@@ -297,6 +320,9 @@ install_xray() {
 			[ -x "$bin" ] || die "бинарник Xray не исполняемый: $bin"
 			OWRT_REMOTE_XRAY_BIN="$bin"
 			info "Переиспользую Xray: $bin"
+			if command -v systemctl >/dev/null 2>&1 && systemctl cat xray.service >/dev/null 2>&1; then
+				warn "рядом есть чужой xray.service: в режиме reuse его не маскирую, проверь, что он не держит порты Hub"
+			fi
 			;;
 		managed)
 			if [ -z "$(xray_binary_path)" ]; then
@@ -304,6 +330,7 @@ install_xray() {
 				$SUDO bash -c "$(curl -fsSL "$XRAY_INSTALL_SCRIPT_URL")" @ install \
 					|| warn "Xray не поставился автоматически; панель продолжит работу, Xray можно поставить позже."
 			fi
+			take_over_foreign_xray_unit
 			;;
 		*) die "OWRT_REMOTE_XRAY_MODE должен быть managed|reuse" ;;
 	esac
@@ -437,28 +464,58 @@ install_xray_service() {
 	getent group xray >/dev/null || $SUDO groupadd --system xray
 	id -u xray >/dev/null 2>&1 || $SUDO useradd --system --gid xray --no-create-home --shell /usr/sbin/nologin xray
 	$SUDO tee /opt/owrt-remote/prepare-xray-runtime.py >/dev/null <<'PY'
-import grp
 import json
 import os
 from pathlib import Path
-import pwd
+import sys
 import tempfile
 
-source = Path("/etc/xray/owrt-remote.json")
-target = Path("/run/owrt-remote-xray/owrt-remote.json")
-config = json.loads(source.read_bytes())
+# Пути переопределяются только для проверок вне установки; в юните всегда
+# используются дефолты (OWRT_REMOTE_XRAY_CONFIG из hub.env пишется в
+# ConditionPathExists и ExecStart при установке).
+source = Path(os.environ.get("OWRT_REMOTE_XRAY_CONFIG") or "/etc/xray/owrt-remote.json")
+target = Path(os.environ.get("OWRT_REMOTE_XRAY_RUNTIME") or "/run/owrt-remote-xray/owrt-remote.json")
+
+
+def fail(reason):
+    """Чистое падение без traceback: юнит не уходит в цикл рестартов."""
+    print("OWRT-XRAY-CONFIG: " + reason, file=sys.stderr)
+    raise SystemExit(2)
+
+
+try:
+    config = json.loads(source.read_bytes())
+except FileNotFoundError:
+    fail("%s отсутствует: конфиг Xray ещё не сгенерирован. Для reverse TLS нужен доверенный сертификат; "
+         "сгенерировать вручную: sudo /opt/owrt-remote/owrt-remote-run.sh render-xray --out %s" % (source, source))
+except (OSError, ValueError) as error:
+    fail("%s не читается как JSON (%s)" % (source, error))
 for inbound in config.get("inbounds", []):
     tls = inbound.get("streamSettings", {}).get("tlsSettings", {})
     for certificate in tls.get("certificates", []):
         for name in ("certificate", "key"):
             filename = certificate.pop(name + "File", None)
-            if filename:
+            if not filename:
+                continue
+            try:
                 certificate[name] = Path(filename).read_text(encoding="ascii").splitlines()
+            except OSError as error:
+                fail("сертификат reverse TLS не читается: %s (%s). Проверь OWRT_REMOTE_REVERSE_TLS_CERT/KEY "
+                     "и перегенерируй конфиг: sudo /opt/owrt-remote/owrt-remote-run.sh render-xray --out %s"
+                     % (filename, error, source))
 
-fd, temporary = tempfile.mkstemp(dir=target.parent)
+try:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(dir=target.parent)
+except OSError as error:
+    fail("нет доступа к %s (%s)" % (target.parent, error))
 try:
     with os.fdopen(fd, "w", encoding="utf-8") as output:
         json.dump(config, output)
+        # grp/pwd нужны только здесь: на путях отказа (нет конфига или
+        # сертификата) скрипт обязан падать без посторонних импортов.
+        import grp
+        import pwd
         os.fchown(output.fileno(), pwd.getpwnam("xray").pw_uid, grp.getgrnam("xray").gr_gid)
     os.replace(temporary, target)
 finally:
@@ -469,6 +526,12 @@ PY
 Description=OpenWrt Remote Xray Reverse
 After=network-online.target
 Wants=network-online.target
+# Конфиг Xray появляется только после выдачи доверенного сертификата reverse
+# TLS. Без него юнит не запускается вообще (Condition) вместо цикла рестартов.
+ConditionPathExists=$OWRT_REMOTE_XRAY_CONFIG
+# Явный предел попыток: даже при ошибке внутри xray цикл не бесконечен.
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
 Type=simple
@@ -482,6 +545,9 @@ ExecStartPre=+/usr/bin/python3 /opt/owrt-remote/prepare-xray-runtime.py
 ExecStart=$xray_bin run -config /run/owrt-remote-xray/owrt-remote.json
 Restart=on-failure
 RestartSec=3
+# Код 2 = «нет валидного конфига» (prepare-xray-runtime.py объясняет причину).
+# Такой отказ не лечится рестартом, поэтому не повторяем его.
+RestartPreventExitStatus=2
 # Все inbounds >1024, CAP_NET_BIND_SERVICE не нужен.
 CapabilityBoundingSet=
 AmbientCapabilities=
@@ -550,7 +616,15 @@ enable_https() {
 	[ "$AUTO_HTTPS" = "1" ] || { warn "HTTPS пропущен: AUTO_HTTPS=0. Панель остаётся на http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}."; return 0; }
 	[ -x /opt/owrt-remote/enable-https.sh ] || { warn "HTTPS пропущен: /opt/owrt-remote/enable-https.sh не найден"; return 0; }
 	info "Включаю HTTPS/SSL (${OWRT_REMOTE_TLS_MODE})..."
-	if ! $SUDO env RAW_URL="$RAW_BASE" /opt/owrt-remote/enable-https.sh "$OWRT_REMOTE_DOMAIN" "${OWRT_REMOTE_CAMO_DOMAIN:-}"; then
+	# Порты передаются явно: enable-https.sh ставит их в nginx, и они обязаны
+	# совпадать с hub.env, иначе SNI-маршрут ведёт в чужой порт.
+	if ! $SUDO env RAW_URL="$RAW_BASE" \
+		OWRT_REMOTE_HTTP_PORT="$OWRT_REMOTE_HTTP_PORT" \
+		OWRT_REMOTE_HTTPS_PORT="$OWRT_REMOTE_HTTPS_PORT" \
+		OWRT_REMOTE_PANEL_TLS_PORT="$OWRT_REMOTE_PANEL_TLS_PORT" \
+		OWRT_REMOTE_XRAY_LISTEN_PORT="$OWRT_REMOTE_XRAY_LISTEN_PORT" \
+		OWRT_REMOTE_REALITY_CAMO_PORT="$OWRT_REMOTE_REALITY_CAMO_PORT" \
+		/opt/owrt-remote/enable-https.sh "$OWRT_REMOTE_DOMAIN" "${OWRT_REMOTE_CAMO_DOMAIN:-}"; then
 		warn "HTTPS не включился автоматически. Запусти вручную: sudo /opt/owrt-remote/enable-https.sh $OWRT_REMOTE_DOMAIN ${OWRT_REMOTE_CAMO_DOMAIN:-}"
 		return 0
 	fi
@@ -582,9 +656,116 @@ EOF
 	info "Сертификат reverse-туннеля задаётся в hub.env: OWRT_REMOTE_REVERSE_TLS_CERT/KEY/SERVER_NAME."
 }
 
+# ---- 7b. Reverse TLS: конфиг и запуск Xray ---------------------------------
+reverse_tls_ready() {
+	# TLS-inbound Xray требует доверенного сертификата. enable-https.sh пишет
+	# drop-in reverse-tls.conf только когда сертификат выдал Certbot;
+	# самоподписанный для reverse TLS намеренно не назначается.
+	# Внешний сертификат (external/reuse) задаётся прямо в hub.env.
+	if [ -n "${OWRT_REMOTE_REVERSE_TLS_CERT:-}" ] && [ -s "${OWRT_REMOTE_REVERSE_TLS_CERT}" ] &&
+		[ -n "${OWRT_REMOTE_REVERSE_TLS_KEY:-}" ] && [ -s "${OWRT_REMOTE_REVERSE_TLS_KEY}" ]; then
+		return 0
+	fi
+	drop_in="/etc/systemd/system/owrt-remote.service.d/reverse-tls.conf"
+	[ -s "$drop_in" ] || return 1
+	grep -q '^Environment=OWRT_REMOTE_REVERSE_TLS_CERT=.' "$drop_in"
+}
+
+render_xray_config() {
+	$SUDO "$HUB_DIR/owrt-remote-run.sh" render-xray \
+		--listen-host "$OWRT_REMOTE_XRAY_LISTEN_HOST" \
+		--listen-port "$OWRT_REMOTE_XRAY_LISTEN_PORT" \
+		--out "$OWRT_REMOTE_XRAY_CONFIG"
+}
+
+start_xray() {
+	# Без конфига owrt-remote-xray раньше уходил в цикл рестартов: ExecStartPre
+	# падал на отсутствующем /etc/xray/owrt-remote.json. Теперь сначала
+	# выясняем, есть ли доверенный сертификат: если нет — юнит не запускаем
+	# вообще (ConditionPathExists) и объясняем, что сделать.
+	XRAY_STATE=""
+	[ -x "$HUB_DIR/owrt-remote-run.sh" ] || { XRAY_STATE="Hub не установлен"; return 0; }
+	if ! reverse_tls_ready; then
+		XRAY_STATE="не настроен: нет доверенного сертификата reverse TLS"
+		info "Xray reverse не запускаю: $XRAY_STATE."
+		info "  TLS-inbound Xray требует доверенный сертификат; самоподписанный для reverse TLS не назначается."
+		info "  После выдачи сертификата: sudo $HUB_DIR/owrt-remote-run.sh render-xray --out $OWRT_REMOTE_XRAY_CONFIG && sudo systemctl restart $OWRT_REMOTE_XRAY_SERVICE"
+		return 0
+	fi
+	if ! render_xray_config; then
+		warn "не удалось сгенерировать конфиг Xray: $OWRT_REMOTE_XRAY_CONFIG"
+		XRAY_STATE="ошибка генерации конфига"
+		return 0
+	fi
+	xray_bin="$(xray_binary_path)"
+	if [ -n "$xray_bin" ]; then
+		if ! $SUDO "$xray_bin" run -test -config "$OWRT_REMOTE_XRAY_CONFIG" >/tmp/owrt-remote-xray-test.log 2>&1; then
+			warn "xray -test не прошёл: смотри /tmp/owrt-remote-xray-test.log"
+			XRAY_STATE="конфиг не прошёл xray -test"
+			return 0
+		fi
+	fi
+	$SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+	$SUDO systemctl restart "$OWRT_REMOTE_XRAY_SERVICE" >/dev/null 2>&1 || true
+	i=1
+	while [ "$i" -le 10 ]; do
+		if systemctl is-active --quiet "$OWRT_REMOTE_XRAY_SERVICE" 2>/dev/null; then
+			XRAY_STATE="active"
+			info "Xray reverse запущен: $OWRT_REMOTE_XRAY_CONFIG"
+			return 0
+		fi
+		sleep 1
+		i=$((i + 1))
+	done
+	warn "Xray не запустился: $OWRT_REMOTE_XRAY_SERVICE не active"
+	$SUDO journalctl -u "$OWRT_REMOTE_XRAY_SERVICE" -n 40 --no-pager || true
+	XRAY_STATE="не запустился"
+	return 0
+}
+
 # ---- 8. Firewall ------------------------------------------------------------
+ssh_listen_ports() {
+	# Порт SSH определяется по факту, а не предполагается: включение ufw с
+	# заблокированным SSH отрезает доступ к VPS.
+	ports=""
+	if command -v sshd >/dev/null 2>&1; then
+		ports="$($SUDO sshd -T 2>/dev/null | awk '$1 == "port" {print $2}' || true)"
+	fi
+	if [ -z "$ports" ] && command -v ss >/dev/null 2>&1; then
+		ports="$($SUDO ss -Hlntp 2>/dev/null | awk '/sshd/ {n = $4; sub(/.*:/, "", n); print n}' || true)"
+	fi
+	[ -n "$ports" ] || ports="22"
+	printf '%s\n' "$ports" | sort -u
+}
+
 open_firewall() {
-	command -v ufw >/dev/null 2>&1 || return 0
+	case "$OWRT_REMOTE_UFW" in
+		auto|keep|off) ;;
+		*) die "OWRT_REMOTE_UFW должен быть auto|keep|off" ;;
+	esac
+	if ! command -v ufw >/dev/null 2>&1; then
+		UFW_STATE="не установлен (firewall не трогаю)"
+		warn "ufw не установлен: правила firewall не применяю. Открой вручную: SSH, ${OWRT_REMOTE_HTTP_PORT}/tcp, ${OWRT_REMOTE_HTTPS_PORT}/tcp, ${OWRT_REMOTE_VLESS_PUBLIC_PORT}/tcp"
+		return 0
+	fi
+	if [ "$OWRT_REMOTE_UFW" = "off" ]; then
+		UFW_STATE="не трогаю (OWRT_REMOTE_UFW=off)"
+		warn "OWRT_REMOTE_UFW=off: firewall не трогаю. Для доступа нужны правила: ufw allow 22/tcp; ufw allow ${OWRT_REMOTE_HTTP_PORT}/tcp; ufw allow ${OWRT_REMOTE_HTTPS_PORT}/tcp; ufw allow ${OWRT_REMOTE_VLESS_PUBLIC_PORT}/tcp"
+		return 0
+	fi
+	ufw_active=0
+	$SUDO ufw status 2>/dev/null | grep -qi '^Status: active' && ufw_active=1
+	if [ "$ufw_active" != "1" ] && [ "$OWRT_REMOTE_UFW" = "keep" ]; then
+		UFW_STATE="выключен (OWRT_REMOTE_UFW=keep, правила не применяю)"
+		warn "ufw выключен и OWRT_REMOTE_UFW=keep: правила не применяю, firewall остаётся выключенным"
+		return 0
+	fi
+	# SSH открывается ПЕРВЫМ: включение ufw без него закрывает доступ к VPS.
+	ssh_ports="$(ssh_listen_ports)"
+	for ssh_port in $ssh_ports; do
+		$SUDO ufw allow "${ssh_port}/tcp" >/dev/null 2>&1 || warn "не удалось открыть SSH-порт ${ssh_port}/tcp в ufw"
+	done
+	info "UFW: SSH открыт ($(printf '%s' "$ssh_ports" | tr '\n' ' ' | sed 's/ $//')/tcp)"
 	case "${OWRT_REMOTE_TLS_MODE}" in
 		managed|sni-mux)
 			$SUDO ufw allow "${OWRT_REMOTE_HTTP_PORT}/tcp" >/dev/null 2>&1 || true
@@ -610,6 +791,18 @@ open_firewall() {
 				;;
 		esac
 	fi
+	if [ "$ufw_active" != "1" ]; then
+		# Правила (включая SSH) уже на месте — только теперь включаем.
+		if $SUDO ufw --force enable >/dev/null 2>&1; then
+			info "UFW включён с заранее открытым SSH"
+		else
+			UFW_STATE="ошибка включения"
+			warn "не удалось включить ufw. Firewall остаётся выключенным; правила добавлены, включи вручную: sudo ufw enable (SSH уже разрешён)"
+			return 0
+		fi
+	fi
+	UFW_STATE="$($SUDO ufw status 2>/dev/null | head -n 1 | sed 's/^Status: //')"
+	info "UFW: ${UFW_STATE:-статус неизвестен}"
 }
 
 # ---- 9. Старт и проверка ----------------------------------------------------
@@ -628,18 +821,9 @@ start_hub() {
 }
 
 check_hub() {
-	HUB_PORT80_OK=0
 	i=1
 	while [ "$i" -le 20 ]; do
 		if curl -fsS --max-time 2 "http://127.0.0.1:${OWRT_REMOTE_PORT}/health" >/dev/null 2>&1; then
-			case "${OWRT_REMOTE_TLS_MODE}" in
-				managed|sni-mux)
-					if curl -fsS --max-time 2 http://127.0.0.1/health >/dev/null 2>&1; then
-						HUB_PORT80_OK=1
-					fi
-					;;
-				*) ;;
-			esac
 			return 0
 		fi
 		sleep 1
@@ -649,6 +833,45 @@ check_hub() {
 	$SUDO systemctl status owrt-remote --no-pager -l || true
 	$SUDO journalctl -u owrt-remote -n 80 --no-pager || true
 	return 1
+}
+
+# Проверка публичного входа. Раньше она жила внутри check_hub и выполнялась до
+# того, как enable-https.sh поднимал nginx, поэтому установка рапортовала «порт
+# 80 не ответил» при полностью рабочей панели. Теперь проверка идёт после
+# TLS-этапа и говорит только о том, что действительно измерено.
+check_web_entry() {
+	WEB_ENTRY_STATE=""
+	WEB_ENTRY_HTTP=""
+	WEB_ENTRY_HTTPS=""
+	case "${OWRT_REMOTE_TLS_MODE}" in
+		managed|sni-mux)
+			if [ "${HTTPS_OK:-0}" != "1" ]; then
+				WEB_ENTRY_STATE="https-not-configured"
+				return 0
+			fi
+			WEB_ENTRY_HTTP="$(curl -sS -o /dev/null --max-time 5 -w '%{http_code}' \
+				"http://127.0.0.1:${OWRT_REMOTE_HTTP_PORT}/" 2>/dev/null || true)"
+			WEB_ENTRY_HTTPS="$(curl -ksS -o /dev/null --max-time 5 -w '%{http_code}' \
+				--resolve "${OWRT_REMOTE_DOMAIN}:${OWRT_REMOTE_HTTPS_PORT}:127.0.0.1" \
+				"https://${OWRT_REMOTE_DOMAIN}:${OWRT_REMOTE_HTTPS_PORT}/health" 2>/dev/null || true)"
+			if [ "$WEB_ENTRY_HTTP" = "301" ] && [ "$WEB_ENTRY_HTTPS" = "200" ]; then
+				WEB_ENTRY_STATE="ok"
+			else
+				WEB_ENTRY_STATE="failed"
+			fi
+			;;
+		none)
+			WEB_ENTRY_HTTP="$(curl -sS -o /dev/null --max-time 5 -w '%{http_code}' \
+				"http://127.0.0.1:${OWRT_REMOTE_PORT}/health" 2>/dev/null || true)"
+			if [ "$WEB_ENTRY_HTTP" = "200" ]; then
+				WEB_ENTRY_STATE="ok"
+			else
+				WEB_ENTRY_STATE="failed"
+			fi
+			;;
+		*) WEB_ENTRY_STATE="external" ;;
+	esac
+	return 0
 }
 
 # ---- 10. Печать результата --------------------------------------------------
@@ -666,6 +889,29 @@ print_result() {
 		none)      info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/" ;;
 	esac
 	info "Вход: $HUB_LOGIN / $HUB_PASSWORD"
+	# Только измеренные факты: строки ниже заполняются проверками, а не
+	# предположениями, поэтому «не ответил» печатается лишь при реальном отказе.
+	case "${WEB_ENTRY_STATE:-}" in
+		ok)
+			if [ "$OWRT_REMOTE_TLS_MODE" = "none" ]; then
+				info "Публичный вход: http ${WEB_ENTRY_HTTP:-?} на 127.0.0.1:${OWRT_REMOTE_PORT}"
+			else
+				info "Публичный вход: http :${OWRT_REMOTE_HTTP_PORT} -> ${WEB_ENTRY_HTTP:-?} (редирект на HTTPS), https /health -> ${WEB_ENTRY_HTTPS:-?}"
+			fi
+			;;
+		failed)
+			warn "Публичный вход не отвечает как ожидалось: http :${OWRT_REMOTE_HTTP_PORT} -> ${WEB_ENTRY_HTTP:-нет ответа}, https /health -> ${WEB_ENTRY_HTTPS:-нет ответа}"
+			;;
+		https-not-configured)
+			info "Публичный вход: HTTPS не включён (см. строки выше), панель на loopback:${OWRT_REMOTE_PORT} жива"
+			;;
+		external)
+			info "Публичный вход: за внешним reverse-proxy (см. сниппет)"
+			;;
+		*) info "Публичный вход: не проверялся" ;;
+	esac
+	info "Xray reverse: ${XRAY_STATE:-не проверялся}"
+	info "UFW: ${UFW_STATE:-не проверялся}"
 	info "Проверка:"
 	info "  sudo systemctl status owrt-remote --no-pager -l"
 	info "  sudo ss -lntp | grep -E ':(${OWRT_REMOTE_PORT}|${OWRT_REMOTE_VLESS_PUBLIC_PORT}|${OWRT_REMOTE_HTTP_PORT}|${OWRT_REMOTE_HTTPS_PORT})'"
@@ -734,8 +980,11 @@ do_install() {
 		external) configure_external ;;
 		none) ;;
 	esac
-	# reverse-firewall читает /etc/xray/owrt-remote.json, который появляется
-	# после первого старта Hub.
+	# Конфиг Xray рендерится до firewall: reverse-firewall иначе ставит правило
+	# на порт по умолчанию, а не на фактический из конфига.
+	start_xray
+	# Публичный вход проверяется ПОСЛЕ nginx: до этого порт 80 занят не был.
+	check_web_entry
 	open_firewall
 	install_owrt_account
 	install_log_limits
