@@ -113,7 +113,7 @@ public final class MainActivity extends Activity {
   }
 
   private void resumeSession() {
-    frame("overview", "BlackorangeHUB", false);
+    frame("overview", getString(R.string.app_name), false);
     add(ui.button("Повторить подключение", false, this::resumeSession));
     call(
         client -> client.session(),
@@ -499,7 +499,7 @@ public final class MainActivity extends Activity {
   private void connection() {
     clearAccountData();
     api = null;
-    frame("connect", "BlackorangeHUB", false);
+    frame("connect", getString(R.string.app_name), false);
     space(12);
     add(ui.logoBadge(48));
     space(16);
@@ -580,7 +580,7 @@ public final class MainActivity extends Activity {
     clearAccountData();
     captchaToken = "";
     loginMeta = new JSONObject();
-    frame("login", "BlackorangeHUB", false);
+    frame("login", getString(R.string.app_name), false);
     space(10);
     LinearLayout welcomeBrand = ui.column();
     welcomeBrand.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -845,7 +845,7 @@ public final class MainActivity extends Activity {
   }
 
   private void overview() {
-    frame("overview", "BlackorangeHUB", true);
+    frame("overview", getString(R.string.app_name), true);
     sectionHeading(
         "Дашборд",
         online() == routers.length() ? "Все роутеры на связи" : "Есть роутеры без связи");

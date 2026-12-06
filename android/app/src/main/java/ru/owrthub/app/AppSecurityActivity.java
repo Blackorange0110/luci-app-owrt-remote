@@ -16,7 +16,7 @@ public final class AppSecurityActivity extends Activity {
     page.setBackgroundColor(ui.BG); page.setPadding(ui.dp(18), ui.dp(24), ui.dp(18), ui.dp(24));
     page.addView(ui.iconBadge("shield", ui.AMBER, 56)); page.addView(ui.spacer(16));
     page.addView(ui.text("Защита приложения", 22, true)); page.addView(ui.spacer(12));
-    page.addView(ui.body("При открытии и возвращении из фона BlackorangeHUB запросит PIN, графический ключ или пароль телефона. Если биометрия настроена, можно использовать отпечаток."));
+    page.addView(ui.body("При открытии и возвращении из фона BOH запросит PIN, графический ключ или пароль телефона. Если биометрия настроена, можно использовать отпечаток."));
     page.addView(ui.spacer(18));
     page.addView(ui.chip(AppLock.enabled(this) ? "Защита включена" : "Защита выключена", AppLock.enabled(this) ? ui.GREEN : ui.MUTED));
     page.addView(ui.spacer(18));
