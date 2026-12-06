@@ -51,19 +51,29 @@ remove_xray_binary() {
 # Установщик маскирует чужой xray.service симлинком на /dev/null, а оригинал
 # кладёт копией в /etc/owrt-remote (D4). Каталог сейчас будет удалён целиком,
 # поэтому копию возвращаем на место до rm -rf: иначе маска останется, а
-# возвращать будет нечего (`systemctl unmask` удаляет только линк).
+# возвращать будет нечего (`systemctl unmask` удаляет только линк). Чью маску
+# снимать, решает маркер установщика: без маркера юнит мог замаскировать
+# админ, и тогда его нельзя трогать.
 restore_foreign_xray_unit() {
 	unit="/etc/systemd/system/xray.service"
 	backup="/etc/owrt-remote/xray.service.foreign"
-	[ -s "$backup" ] || return 0
+	marker="/etc/owrt-remote/xray.service.mask"
+	[ -r "$marker" ] || return 0
+	marked_unit="$(sed -n 's/^unit=//p' "$marker" 2>/dev/null | sed -n 1p)"
+	have_copy="$(sed -n 's/^copy=//p' "$marker" 2>/dev/null | sed -n 1p)"
+	[ -n "$marked_unit" ] && unit="$marked_unit"
 	if [ -L "$unit" ] && [ "$(readlink "$unit" 2>/dev/null)" = "/dev/null" ]; then
 		$SUDO rm -f "$unit" || { warn "не смог снять маску с $unit"; return 0; }
-		$SUDO cp -f "$backup" "$unit" || { warn "не смог вернуть $unit из $backup"; return 0; }
-		$SUDO chmod 644 "$unit" >/dev/null 2>&1 || true
-		info "Возвращён прежний xray.service официального установщика (копия: $backup)."
+		if [ "$have_copy" = "1" ] && [ -s "$backup" ]; then
+			$SUDO cp -f "$backup" "$unit" || { warn "не смог вернуть $unit из $backup"; return 0; }
+			$SUDO chmod 644 "$unit" >/dev/null 2>&1 || true
+			info "Возвращён прежний xray.service официального установщика (копия: $backup)."
+		else
+			info "Маска снята с $unit: маскировал этот установщик, файл юнита остаётся за пакетом Xray."
+		fi
 		info "  Автозапуск: sudo systemctl daemon-reload && sudo systemctl enable --now xray"
 	else
-		info "Прежний xray.service не был замаскирован — восстановление не требуется."
+		info "xray.service не замаскирован этим установщиком — маскировку не трогаю."
 	fi
 }
 

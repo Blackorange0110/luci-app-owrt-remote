@@ -106,6 +106,17 @@ load_env_file() {
 	. "$HUB_ENV"
 	[ -n "$explicit" ] || return 0
 	eval "$explicit"
+	# Какие имена файл пытался перекрыть, но победило окружение: печатаем
+	# только имена — значения могут быть секретами (пароль панели).
+	explicit_names=" $(printf '%s\n' "$explicit" |
+		sed -n 's/^export \([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' | tr '\n' ' ') "
+	overridden=""
+	for name in $(sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p' "$HUB_ENV"); do
+		case "$explicit_names" in
+			*" $name "*) overridden="$overridden $name" ;;
+		esac
+	done
+	[ -z "$overridden" ] || warn "hub.env: значения из окружения важнее файла:$overridden"
 }
 
 apply_mode_defaults() {
@@ -331,6 +342,8 @@ take_over_foreign_xray_unit() {
 	$SUDO systemctl disable --now xray >/dev/null 2>&1 || true
 	unit="/etc/systemd/system/xray.service"
 	backup="/etc/owrt-remote/xray.service.foreign"
+	marker="/etc/owrt-remote/xray.service.mask"
+	have_copy=0
 	$SUDO mkdir -p /etc/owrt-remote
 	# `systemctl mask` отказывается маскировать, когда файл юнита уже лежит в
 	# /etc/systemd/system (официальный установщик кладёт туда обычный файл):
@@ -340,15 +353,25 @@ take_over_foreign_xray_unit() {
 	# только симлинк. У пакетного юнита (симлинк в /lib/systemd/system) копия
 	# не нужна: файл восстанавливается из пакета.
 	if [ -f "$unit" ] && [ ! -L "$unit" ]; then
-		$SUDO cp -f "$unit" "$backup" || warn "не смог сохранить оригинал $unit в $backup"
-		$SUDO chmod 644 "$backup" >/dev/null 2>&1 || true
+		if $SUDO cp -f "$unit" "$backup"; then
+			$SUDO chmod 644 "$backup" >/dev/null 2>&1 || true
+			have_copy=1
+		else
+			warn "не смог сохранить оригинал $unit в $backup"
+		fi
 	fi
 	# Успех проверяется по факту: маской считается только линк на /dev/null.
 	if $SUDO ln -sf /dev/null "$unit" 2>/dev/null && [ -L "$unit" ] &&
 		[ "$(readlink "$unit" 2>/dev/null)" = "/dev/null" ]; then
 		$SUDO systemctl daemon-reload >/dev/null 2>&1 || true
+		# Маркер переживает перезагрузку и нужен uninstall: без него снять нашу
+		# маску с пакетного юнита нечем (файла оригинала нет), а чужую маску
+		# админа трогать нельзя. В маркере только путь юнита и признак копии.
+		printf 'unit=%s\ncopy=%s\n' "$unit" "$have_copy" |
+			$SUDO tee "$marker" >/dev/null 2>&1 ||
+			warn "не смог записать маркер маски $marker: uninstall не отличит нашу маску от админской"
 		info "Штатный xray.service официального установщика отключён и замаскирован: Xray управляет только ${OWRT_REMOTE_XRAY_SERVICE}."
-		if [ -f "$backup" ]; then
+		if [ "$have_copy" = "1" ]; then
 			info "Вернуть штатный юнит: sudo rm -f $unit && sudo cp $backup $unit && sudo systemctl daemon-reload && sudo systemctl enable --now xray"
 		else
 			info "Вернуть штатный юнит: sudo rm -f $unit && sudo systemctl daemon-reload && sudo systemctl enable --now xray"
@@ -624,9 +647,12 @@ EOF
 
 # ---- 6. Reality-ключи и камуфляж (sni-mux) ---------------------------------
 generate_reality_keys() {
-	bin="$(xray_binary_path)"
-	[ -n "$bin" ] || die "для Reality нужен бинарник Xray (xray x25519)"
+	# Бинарник нужен только для генерации. Явная пара ключей (env или hub.env)
+	# обязана работать и без Xray: иначе `configure`/`install` в sni-mux падал
+	# на машине без Xray, хотя ключи уже заданы (VM-ACCEPT D6, остаток).
 	if [ -z "${OWRT_REMOTE_REALITY_PRIVATE_KEY:-}" ] || [ -z "${OWRT_REMOTE_REALITY_PUBLIC_KEY:-}" ]; then
+		bin="$(xray_binary_path)"
+		[ -n "$bin" ] || die "нет ключей Reality и нет бинарника Xray: передайте OWRT_REMOTE_REALITY_PRIVATE_KEY/OWRT_REMOTE_REALITY_PUBLIC_KEY (env или hub.env) или поставьте Xray"
 		info "Генерирую пару ключей Reality (xray x25519)..."
 		# stderr не глотаем (раньше причина отказа исчезала), но сам вывод
 		# x25519 в лог не идёт: там приватный ключ.

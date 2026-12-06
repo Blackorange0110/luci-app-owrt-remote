@@ -28,7 +28,11 @@
   окружение сильнее hub.env от прошлой установки;
 * D8 — разбор ``xray x25519`` принимает и «PrivateKey:»/«Password (PublicKey):»
   Xray 26.x, и прежние «Private key:»/«Public key:»;
-* D10 — строка «Панель:» не печатает https://, когда HTTPS не включён.
+* D10 — строка «Панель:» не печатает https://, когда HTTPS не включён;
+* R13c — бинарник Xray нужен только для генерации Reality-ключей (явная пара
+  из env/hub.env работает без Xray), а маска чужого xray.service записывается
+  маркером /etc/owrt-remote/xray.service.mask, по которому uninstall снимает
+  ровно нашу маску и не трогает админскую.
 """
 import json
 import os
@@ -622,6 +626,9 @@ printf 'mask_target=%s\n' "$(readlink "$unit" 2>/dev/null || true)"
 printf 'backup=%s\n' "$(if [ -s "$ROOT/etc/owrt-remote/xray.service.foreign" ]; then printf yes; else printf no; fi)"
 printf 'backup_first_line=%s\n' "$(sed -n 1p "$ROOT/etc/owrt-remote/xray.service.foreign" 2>/dev/null || true)"
 printf 'unit_mode=%s\n' "$(stat -c %a "$ROOT/etc/owrt-remote/xray.service.foreign" 2>/dev/null || true)"
+printf 'marker=%s\n' "$(if [ -s "$ROOT/etc/owrt-remote/xray.service.mask" ]; then printf yes; else printf no; fi)"
+printf 'marker_unit=%s\n' "$(sed -n 's/^unit=//p' "$ROOT/etc/owrt-remote/xray.service.mask" 2>/dev/null || true)"
+printf 'marker_copy=%s\n' "$(sed -n 's/^copy=//p' "$ROOT/etc/owrt-remote/xray.service.mask" 2>/dev/null || true)"
 printf 'calls=%s\n' "$(cat "$ROOT/systemctl.log" 2>/dev/null | tr '\n' '|')"
 '''
         script = (shell_prelude() + STUB_PRELUDE +
@@ -664,6 +671,22 @@ printf 'calls=%s\n' "$(cat "$ROOT/systemctl.log" 2>/dev/null | tr '\n' '|')"
         self.assertEqual(value(result.stdout, 'mask_target'), '/dev/null', result.stdout)
         self.assertEqual(value(result.stdout, 'backup'), 'no', result.stdout)
         self.assertNotIn('sudo cp', result.stdout)
+
+    def test_mask_marker_records_the_unit_and_the_copy(self):
+        # R13c: маркер — единственный способ для uninstall отличить нашу маску
+        # от админской и узнать, есть ли копия оригинала.
+        result = self.take_over_script('managed', unit='regular')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'marker'), 'yes', result.stdout)
+        self.assertTrue(value(result.stdout, 'marker_unit').endswith(
+            '/etc/systemd/system/xray.service'), result.stdout)
+        self.assertEqual(value(result.stdout, 'marker_copy'), '1', result.stdout)
+
+    def test_package_unit_marker_does_not_claim_a_copy(self):
+        result = self.take_over_script('managed', unit='package')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'marker'), 'yes', result.stdout)
+        self.assertEqual(value(result.stdout, 'marker_copy'), '0', result.stdout)
 
     def test_stub_systemctl_refuses_to_mask_an_existing_file(self):
         """Честность стаба: он повторяет поведение systemd из VM-ACCEPT."""
@@ -1430,6 +1453,62 @@ class RealityKeyFormatTests(unittest.TestCase):
         # stderr самого xray больше не глотается: причина видна.
         self.assertIn('x25519: cannot read /dev/urandom', result.stderr)
 
+    # ---- R13c: бинарник нужен только там, где ключи действительно нет -----
+    # Явная пара ключей (env или hub.env) обязана работать без Xray: иначе
+    # `configure`/`install` в sni-mux падал на машине без бинарника, хотя
+    # ключи уже заданы.
+
+    OLD_BINARY_GUARD = ('\tbin="$(xray_binary_path)"\n'
+                        '\t[ -n "$bin" ] || die "для Reality нужен бинарник Xray (xray x25519)"\n')
+
+    def keys_script_without_xray(self, keys=True, old_order=False):
+        functions = extract(INSTALL, 'generate_reality_keys')
+        anchor = '\tif [ -z "${OWRT_REMOTE_REALITY_PRIVATE_KEY:-}" ]'
+        if old_order:
+            # До-фиксовое тело: проверка бинарника стоит до ветки генерации,
+            # поэтому явные ключи всё равно упирались в отсутствие Xray.
+            self.assertIn(anchor, functions)
+            functions = functions.replace(anchor, self.OLD_BINARY_GUARD + anchor, 1)
+        # Бинарника Xray нет ни в PATH, ни по стандартным путям: проверка не
+        # зависит от того, что установлено у разработчика.
+        key_env = ''
+        if keys:
+            key_env = ('OWRT_REMOTE_REALITY_PRIVATE_KEY=' + sh_quote(self.PRIVATE) + '\n'
+                       'OWRT_REMOTE_REALITY_PUBLIC_KEY=' + sh_quote(self.PUBLIC) + '\n')
+        script = (shell_prelude() + 'export ROOT\n' + STUB_PRELUDE +
+                  'xray_binary_path() { :; }\n' +
+                  key_env +
+                  'OWRT_REMOTE_CAMO_DOMAIN=camo.example\n' + functions +
+                  '\nset -u\ngenerate_reality_keys\nprintf "rc=%s\\n" "$?"\n'
+                  'printf "private=%s\\n" "$OWRT_REMOTE_REALITY_PRIVATE_KEY"\n'
+                  'printf "public=%s\\n" "$OWRT_REMOTE_REALITY_PUBLIC_KEY"\n')
+        return run(script, wsl=bool(WSL))
+
+    def test_explicit_keys_work_without_the_xray_binary(self):
+        result = self.keys_script_without_xray(keys=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'rc'), '0', result.stdout)
+        # Ключи не перегенерированы и не потеряны: взяты переданные.
+        self.assertEqual(line_value(result.stdout, 'private'), self.PRIVATE, result.stdout)
+        self.assertEqual(line_value(result.stdout, 'public'), self.PUBLIC, result.stdout)
+        self.assertNotIn('x25519', result.stdout)
+
+    def test_missing_keys_and_binary_name_both_ways_out(self):
+        result = self.keys_script_without_xray(keys=False)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('нет ключей Reality и нет бинарника Xray', result.stderr)
+        # Сообщение называет обе переменные, которыми можно обойтись без Xray.
+        self.assertIn('OWRT_REMOTE_REALITY_PRIVATE_KEY', result.stderr)
+        self.assertIn('OWRT_REMOTE_REALITY_PUBLIC_KEY', result.stderr)
+
+    def test_negative_control_old_binary_guard_breaks_explicit_keys(self):
+        # Тот же сценарий на до-фиксовом теле: явные ключи есть, бинарника нет
+        # — die «для Reality нужен бинарник Xray».
+        result = self.keys_script_without_xray(keys=True, old_order=True)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn('нужен бинарник Xray', result.stderr)
+        self.assertNotIn('private=', result.stdout)
+
 
 class HubEnvPriorityTests(unittest.TestCase):
     """D7: явное окружение сильнее hub.env, оставшегося от прошлой установки.
@@ -1473,6 +1552,18 @@ class HubEnvPriorityTests(unittest.TestCase):
         self.assertEqual(value(result.stdout, 'mode'), 'managed', result.stdout)
         self.assertEqual(self.password_of(result.stdout), 'fromfile', result.stdout)
 
+    def test_overridden_names_are_named_in_a_warning(self):
+        # Видно, какие имена не приняты из файла, — но только имена: значение
+        # пароля из файла (и из окружения) в лог не попадает.
+        result = run(self.priority_script(), wsl=bool(WSL))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('WARN', result.stderr)
+        self.assertIn('hub.env: значения из окружения важнее файла', result.stderr)
+        self.assertIn('OWRT_REMOTE_TLS_MODE', result.stderr)
+        self.assertIn('HUB_PASSWORD', result.stderr)
+        self.assertNotIn('fromfile', result.stderr)
+        self.assertNotIn(self.PASSWORD, result.stderr)
+
     def password_of(self, output):
         match = re.search(r'(?m)^password=(.*)$', output)
         return match.group(1) if match else None
@@ -1487,16 +1578,26 @@ class UninstallForeignUnitTests(unittest.TestCase):
     возвращать было бы нечего.
     """
 
-    def restore_script(self, with_backup=True):
+    def restore_script(self, marker='copy'):
+        """marker: 'copy' — наш маркер с копией, 'package' — с признаком copy=0,
+        None — маркера нет (юнит замаскировал админ или прежний установщик)."""
         functions = retarget(extract(UNINSTALL, 'restore_foreign_xray_unit'))
         setup = ('mkdir -p "$ROOT/etc/systemd/system" "$ROOT/etc/owrt-remote"\n'
                  'ln -sf /dev/null "$ROOT/etc/systemd/system/xray.service"\n')
-        if with_backup:
+        if marker == 'copy':
             setup += ('printf "[Unit]\\nDescription=foreign\\n" '
-                      '> "$ROOT/etc/owrt-remote/xray.service.foreign"\n')
+                      '> "$ROOT/etc/owrt-remote/xray.service.foreign"\n'
+                      "printf 'unit=%s\\ncopy=%s\\n' "
+                      '"$ROOT/etc/systemd/system/xray.service" 1 '
+                      '> "$ROOT/etc/owrt-remote/xray.service.mask"\n')
+        elif marker == 'package':
+            setup += ("printf 'unit=%s\\ncopy=%s\\n' "
+                      '"$ROOT/etc/systemd/system/xray.service" 0 '
+                      '> "$ROOT/etc/owrt-remote/xray.service.mask"\n')
         probes = r'''
 unit="$ROOT/etc/systemd/system/xray.service"
 printf 'is_link=%s\n' "$(if [ -L "$unit" ]; then printf yes; else printf no; fi)"
+printf 'unit_exists=%s\n' "$(if [ -e "$unit" ]; then printf yes; else printf no; fi)"
 printf 'mask_target=%s\n' "$(readlink "$unit" 2>/dev/null || true)"
 printf 'first_line=%s\n' "$(sed -n 1p "$unit" 2>/dev/null || true)"
 '''
@@ -1511,12 +1612,25 @@ printf 'first_line=%s\n' "$(sed -n 1p "$unit" 2>/dev/null || true)"
         self.assertEqual(value(result.stdout, 'first_line'), '[Unit]', result.stdout)
         self.assertIn('Возвращён прежний xray.service', result.stdout)
 
-    def test_negative_control_without_a_backup_leaves_the_mask(self):
-        result = self.restore_script(with_backup=False)
+    def test_package_unit_mask_is_removed_by_the_marker(self):
+        # R13c: пакетный юнит замаскирован нашим линком, копии нет (copy=0).
+        # Uninstall обязан снять ровно нашу маску, иначе xray навсегда masked.
+        result = self.restore_script(marker='package')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'is_link'), 'no', result.stdout)
+        self.assertEqual(value(result.stdout, 'unit_exists'), 'no', result.stdout)
+        self.assertIn('Маска снята', result.stdout)
+        self.assertIn('systemctl enable --now xray', result.stdout)
+        self.assertNotIn('Возвращён прежний xray.service', result.stdout)
+
+    def test_negative_control_without_a_marker_leaves_the_mask(self):
+        # Без маркера маска может быть админской: чужой линк не трогаем.
+        result = self.restore_script(marker=None)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(value(result.stdout, 'is_link'), 'yes', result.stdout)
         self.assertEqual(value(result.stdout, 'mask_target'), '/dev/null', result.stdout)
         self.assertNotIn('Возвращён прежний xray.service', result.stdout)
+        self.assertNotIn('Маска снята', result.stdout)
 
     def test_uninstall_removes_the_hub_config_directory(self):
         main_body = UNINSTALL.split('main() {', 1)[1]
