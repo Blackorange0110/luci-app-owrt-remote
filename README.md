@@ -43,6 +43,8 @@ BlackorangeHUB объединяет роутеры OpenWrt в одной веб-
 
 ### Приложение Android
 
+Экраны версии `0.3.17-v201`, до переименования приложения в BOH.
+
 <p align="center">
   <a href="assets/screenshots/blackorangehub/android-dashboard.png"><img src="assets/screenshots/blackorangehub/android-dashboard.png" width="310" alt="Дашборд BlackorangeHUB на Android"></a>
   <a href="assets/screenshots/blackorangehub/android-routers.png"><img src="assets/screenshots/blackorangehub/android-routers.png" width="310" alt="Список и показатели роутеров в BlackorangeHUB на Android"></a>
@@ -73,12 +75,12 @@ wget -O - "https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remot
 
 ## Android
 
-Нативное приложение **BlackorangeHUB** для Android 8.0+ подключается к вашему
+Нативное приложение **BOH** для Android 8.0+ подключается к вашему
 HTTPS Hub. В приложении доступны дашборд, карта, группы и карточки роутеров,
 уведомления, SSH-консоль, заметки и Wake-on-LAN. LuCI открывается во встроенном
 браузере инструментов.
 
-[Скачать Android APK 0.3.17-v201 (тестовая сборка)](android/apk/BlackorangeHUB-Android-0.3.17-v201-debug.apk?raw=true) ·
+[Скачать Android APK 0.3.18-v201 (тестовая сборка)](android/apk/BOH-Android-0.3.18-v201-debug.apk?raw=true) ·
 [Контрольные суммы](android/apk/SHA256SUMS) ·
 [Возможности и сборка приложения](android/README.md)
 
