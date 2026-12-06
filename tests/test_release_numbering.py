@@ -31,7 +31,7 @@ def load_hub():
 
 class ReleaseNumberingTests(unittest.TestCase):
     version = '201'
-    release = '3'
+    release = '4'
     previous_line = ('130', '2')
 
     def recipe(self):
@@ -88,7 +88,7 @@ class ReleaseNumberingTests(unittest.TestCase):
         hub.hub_update_require_version(candidate, 'v' + self.version, 1)
         hub.hub_update_require_version(candidate, 'v' + self.version, 2)
         with self.assertRaises(ValueError):
-            hub.hub_update_require_version(candidate, 'v' + self.version, 4)
+            hub.hub_update_require_version(candidate, 'v' + self.version, 5)
 
     def test_router_length_limits_accept_three_digit_versions(self):
         # panel-update.sh accepts at most six digits for version and release.
