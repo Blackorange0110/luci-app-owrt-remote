@@ -1,10 +1,10 @@
-"""Release numbering shape for the Blackorange0110 line (201-2).
+"""Release numbering shape for the Blackorange0110 line (201-3).
 
 The Hub reads its own version from the ``appBannerVersion`` marker and compares
 it with the version installed next to it, so the banner, the router
 ``panel-version``, the OpenWrt recipe and the signed-release sequence have to
-agree. This test pins that agreement and proves that 201-2 is accepted as an
-upgrade over 130-2 and over 201-1.
+agree. This test pins that agreement and proves that 201-3 is accepted as an
+upgrade over 130-2, over 201-1 and over 201-2.
 """
 import importlib.util
 import re
@@ -31,7 +31,7 @@ def load_hub():
 
 class ReleaseNumberingTests(unittest.TestCase):
     version = '201'
-    release = '2'
+    release = '3'
     previous_line = ('130', '2')
 
     def recipe(self):
@@ -65,15 +65,19 @@ class ReleaseNumberingTests(unittest.TestCase):
         self.assertEqual(lines[1], 'version ' + self.version)
         self.assertEqual(lines[2], 'release ' + self.release)
 
-    def test_hub_accepts_201_2_over_130_2_and_201_1(self):
+    def test_hub_accepts_201_3_over_130_2_201_1_and_201_2(self):
         hub = load_hub()
         newest = 'v' + self.version
-        # (201, 2) > (130, 2): an installed 130-2 panel may be updated.
-        self.assertFalse(hub.hub_update_older_version(newest, 'v130', 2, 2))
-        # (201, 2) > (201, 1): the same panel version with a newer revision.
-        self.assertFalse(hub.hub_update_older_version(newest, newest, 2, 1))
-        # (201, 1) < (201, 2): a downgrade is still refused.
-        self.assertTrue(hub.hub_update_older_version(newest, newest, 1, 2))
+        # (201, 3) > (130, 2): an installed 130-2 panel may be updated.
+        self.assertFalse(hub.hub_update_older_version(newest, 'v130', 3, 2))
+        # (201, 3) > (201, 1): the same panel version with a newer revision.
+        self.assertFalse(hub.hub_update_older_version(newest, newest, 3, 1))
+        # (201, 3) > (201, 2): the previous revision accepts the new one.
+        self.assertFalse(hub.hub_update_older_version(newest, newest, 3, 2))
+        # (201, 1) < (201, 3): a downgrade is still refused.
+        self.assertTrue(hub.hub_update_older_version(newest, newest, 1, 3))
+        # (201, 2) < (201, 3): the previous revision is older than the candidate.
+        self.assertTrue(hub.hub_update_older_version(newest, newest, 2, 3))
         # The three-digit version never collapses into the previous line.
         self.assertFalse(hub.hub_update_older_version(newest, 'v126', 1, 1))
 
@@ -82,8 +86,9 @@ class ReleaseNumberingTests(unittest.TestCase):
         candidate = (ROOT / 'vps/owrt-remote-hub.py').read_bytes()
         hub.hub_update_require_version(candidate, 'v130', 2)
         hub.hub_update_require_version(candidate, 'v' + self.version, 1)
+        hub.hub_update_require_version(candidate, 'v' + self.version, 2)
         with self.assertRaises(ValueError):
-            hub.hub_update_require_version(candidate, 'v' + self.version, 3)
+            hub.hub_update_require_version(candidate, 'v' + self.version, 4)
 
     def test_router_length_limits_accept_three_digit_versions(self):
         # panel-update.sh accepts at most six digits for version and release.

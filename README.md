@@ -9,8 +9,8 @@
 | Параметр | Значение |
 |---|---|
 | Версия панели | **v201** (`vps/owrt-remote-hub.py`, `appBannerVersion`) |
-| Ревизия пакета роутера | `201 2` (`files/usr/share/owrt-remote/panel-version`) |
-| Пакет OpenWrt | `PKG_VERSION:=201`, `PKG_RELEASE:=2` (`package/luci-app-owrt-remote/Makefile`) |
+| Ревизия пакета роутера | `201 3` (`files/usr/share/owrt-remote/panel-version`) |
+| Пакет OpenWrt | `PKG_VERSION:=201`, `PKG_RELEASE:=3` (`package/luci-app-owrt-remote/Makefile`) |
 | Android | `0.3.15-v126` (`android/app/build.gradle`) |
 | Лицензия | MIT, авторство апстрима сохранено — [LICENSE](LICENSE) |
 
