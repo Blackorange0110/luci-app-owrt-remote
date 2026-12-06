@@ -86,6 +86,7 @@ function initHubVantageDashboard() {
   const host = document.getElementById('hubNetworkMap');
   if (!host || window.hubDashboardNetwork) return;
   window.hubDashboardNetwork = window.createHubNetworkMap(host, {
+    hubMark: host.querySelector('template')?.content.querySelector('svg'),
     onOpenRouter(id) {
       const findCard = () => Array.from(document.querySelectorAll('article[data-router-id]'))
         .find(card => card.dataset.routerId === id);

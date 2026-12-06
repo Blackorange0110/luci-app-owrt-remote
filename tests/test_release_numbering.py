@@ -31,7 +31,7 @@ def load_hub():
 
 class ReleaseNumberingTests(unittest.TestCase):
     version = '201'
-    release = '6'
+    release = '7'
     previous_line = ('130', '2')
 
     def recipe(self):

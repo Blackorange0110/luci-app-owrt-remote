@@ -8,7 +8,7 @@ const pages=JSON.parse(fs.readFileSync(path.join(out,'pages.json'),'utf8'));
 (async()=>{for(const engine of (process.env.BRAND_CHROMIUM_ONLY?[chromium]:[chromium,webkit])){const browser=await engine.launch({headless:true,...(engine===chromium?{channel:'chrome'}:{})});try{
  for(const width of engine===webkit?[390]:[390,1366]){
   const context=await browser.newContext({viewport:{width,height:900},isMobile:width<681,hasTouch:width<681});
-  await context.addInitScript(()=>{Object.defineProperty(navigator,'standalone',{value:true});localStorage.setItem('owrtRemote:hubDesign','default');localStorage.setItem('owrtRemote:seasonEffectMode','off');});
+  await context.addInitScript(()=>{Object.defineProperty(navigator,'standalone',{value:true});localStorage.setItem('owrtRemote:hubDesign','default');localStorage.setItem('owrtRemote:seasonEffectMode','off');localStorage.setItem('hub.owner-password.remember','1');localStorage.setItem('hub.owner-password.value','test-only-owner-password');});
   await context.route('**/*',route=>{const u=new URL(route.request().url());
    if(pages[u.pathname])return route.fulfill({contentType:'text/html; charset=utf-8',body:pages[u.pathname]});
    if(u.pathname==='/api/notifications/wait')return route.fulfill({status:429,headers:{'Retry-After':'5'},json:{busy:true}});
@@ -37,6 +37,15 @@ const pages=JSON.parse(fs.readFileSync(path.join(out,'pages.json'),'utf8'));
    }
    await page.evaluate(()=>document.documentElement.dataset.hubDesign='default');
    if(route==='/'){
+    assert.equal(await page.locator('.hubNetworkHub .hubNetworkBrandMark svg').count(),1);
+    const ownerFields = await page.evaluate(() => {
+      const initiallyEmpty = ownerPasswordInputs().every(field=>!field.value);
+      showAuthMenu();
+      const restored = ownerPasswordInputs().some(field=>field.value==='test-only-owner-password');
+      closeAuthMenu();
+      return {initiallyEmpty, restored, cleared:ownerPasswordInputs().every(field=>!field.value)};
+    });
+    assert.deepEqual(ownerFields, {initiallyEmpty:true, restored:true, cleared:true});
     const wolFields = await page.evaluate(() => {
       const router = {id: 'wol-autofill-fixture'};
       localStorage.setItem(wolPasswordKey(router.id), 'test-only-ssh-password');
