@@ -113,7 +113,7 @@ public final class MainActivity extends Activity {
   }
 
   private void resumeSession() {
-    frame("overview", "OWRT Hub", false);
+    frame("overview", "BlackorangeHUB", false);
     add(ui.button("Повторить подключение", false, this::resumeSession));
     call(
         client -> client.session(),
@@ -251,7 +251,7 @@ public final class MainActivity extends Activity {
     TextView heading =
         ui.text(
             name.equals("overview")
-                ? "OWRT Hub " + hubUpdateStatus.optString("current_version", "v126")
+                ? brandTitle()
                 : title,
             18,
             true);
@@ -499,7 +499,7 @@ public final class MainActivity extends Activity {
   private void connection() {
     clearAccountData();
     api = null;
-    frame("connect", "OWRT Hub", false);
+    frame("connect", "BlackorangeHUB", false);
     space(12);
     add(ui.logoBadge(48));
     space(16);
@@ -580,7 +580,7 @@ public final class MainActivity extends Activity {
     clearAccountData();
     captchaToken = "";
     loginMeta = new JSONObject();
-    frame("login", "OWRT Hub", false);
+    frame("login", "BlackorangeHUB", false);
     space(10);
     LinearLayout welcomeBrand = ui.column();
     welcomeBrand.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -589,7 +589,7 @@ public final class MainActivity extends Activity {
     welcomeBrand.addView(welcomeLogo);
     add(welcomeBrand);
     space(14);
-    title("С возвращением", "Вход в OWRT Hub");
+    title("С возвращением", "Вход в BlackorangeHUB");
     String username = "";
     try {
       username = store.getLastUsername();
@@ -845,7 +845,7 @@ public final class MainActivity extends Activity {
   }
 
   private void overview() {
-    frame("overview", "OWRT Hub", true);
+    frame("overview", "BlackorangeHUB", true);
     sectionHeading(
         "Дашборд",
         online() == routers.length() ? "Все роутеры на связи" : "Есть роутеры без связи");
@@ -1792,7 +1792,7 @@ public final class MainActivity extends Activity {
               ? "Выбрано"
               : i == 2
                   ? "Без эффектов и анимаций"
-                  : i == 1 ? "Ледяные оттенки" : "Как в ПК-панели OWRT Hub",
+                  : i == 1 ? "Ледяные оттенки" : "Как в ПК-панели BlackorangeHUB",
           () -> {
             prefs.edit().putBoolean("winter", index == 1).putBoolean("lite", index == 2).apply();
             ui = new NativeUi(this, index == 1);
@@ -1815,6 +1815,11 @@ public final class MainActivity extends Activity {
     }
   }
 
+  private String brandTitle() {
+    String version = hubUpdateStatus.optString("current_version", "");
+    return getString(R.string.app_name) + (version.isEmpty() ? "" : " " + version);
+  }
+
   private void openNavigation() {
     Dialog drawer = new Dialog(this);
     LinearLayout page = ui.column();
@@ -1822,7 +1827,7 @@ public final class MainActivity extends Activity {
     page.setPadding(ui.dp(16), ui.dp(24), ui.dp(16), ui.dp(18));
     LinearLayout brand = ui.row();
     brand.addView(ui.logoBadge(36));
-    TextView title = ui.text("OWRT Hub v126", 17, true);
+    TextView title = ui.text(brandTitle(), 17, true);
     brand.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
     brand.addView(ui.iconButton("close", "Закрыть меню", drawer::dismiss));
     page.addView(brand);

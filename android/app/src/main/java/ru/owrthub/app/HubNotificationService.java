@@ -71,7 +71,7 @@ public final class HubNotificationService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     return new Notification.Builder(this, STATUS)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle("Уведомления OWRT Hub")
+        .setContentTitle("Уведомления BlackorangeHUB")
         .setContentText(text)
         .setContentIntent(open())
         .setOngoing(true)

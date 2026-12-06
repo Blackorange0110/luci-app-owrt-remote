@@ -463,7 +463,7 @@ public final class NativeUi {
     params.gravity = Gravity.CENTER;
     logo.setLayoutParams(params);
     logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-    logo.setContentDescription("Логотип OWRT Hub");
+    logo.setContentDescription("Логотип BlackorangeHUB");
     return logo;
   }
 

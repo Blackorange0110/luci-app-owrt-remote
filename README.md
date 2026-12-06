@@ -45,6 +45,7 @@ BlackorangeHUB объединяет роутеры OpenWrt в одной веб-
 
 <p align="center">
   <a href="assets/screenshots/blackorangehub/android-dashboard.png"><img src="assets/screenshots/blackorangehub/android-dashboard.png" width="310" alt="Дашборд BlackorangeHUB на Android"></a>
+  <a href="assets/screenshots/blackorangehub/android-routers.png"><img src="assets/screenshots/blackorangehub/android-routers.png" width="310" alt="Список и показатели роутеров в BlackorangeHUB на Android"></a>
 </p>
 
 ## Быстрый старт

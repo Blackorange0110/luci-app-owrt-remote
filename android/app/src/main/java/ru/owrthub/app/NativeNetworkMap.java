@@ -65,7 +65,7 @@ final class NativeNetworkMap extends LinearLayout {
     hub.addView(ui.logoBadge(32));
     LinearLayout copy = ui.column();
     copy.setPadding(ui.dp(10), 0, 0, 0);
-    TextView server = ui.text("VPS · OWRT Hub", 14, true);
+    TextView server = ui.text("BlackorangeHUB", 14, true);
     server.setGravity(Gravity.START);
     copy.addView(server);
     copy.addView(ui.spacer(4));
