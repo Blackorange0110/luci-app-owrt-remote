@@ -1363,7 +1363,7 @@ public final class NativeSettingsActivity extends Activity {
     crown.setContentDescription("Золотая корона BlackorangeHUB");
     brand.addView(crown); brand.addView(ui.spacer(14)); add(brand);
     body(
-        "BlackorangeHUB для Android\nВерсия приложения: "
+        getString(R.string.app_name) + " для Android\nВерсия приложения: "
             + BuildConfig.VERSION_NAME
             + "\nВерсия Hub: "
             + data.optString("hub_version", "—")

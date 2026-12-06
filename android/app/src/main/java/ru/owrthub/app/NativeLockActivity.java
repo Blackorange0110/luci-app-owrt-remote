@@ -24,7 +24,7 @@ public final class NativeLockActivity extends Activity {
     LinearLayout page = ui.column(); page.setGravity(Gravity.CENTER);
     page.setBackgroundColor(ui.BG); page.setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24));
     page.addView(ui.logoBadge(72)); page.addView(ui.spacer(20));
-    page.addView(ui.text("Защищённый вход в BlackorangeHUB", 22, true)); page.addView(ui.spacer(12));
+    page.addView(ui.text("Защищённый вход в BOH", 22, true)); page.addView(ui.spacer(12));
     status = ui.body("Подтвердите вход с помощью защиты телефона."); page.addView(status); page.addView(ui.spacer(20));
     page.addView(ui.button("Разблокировать", true, this::authenticate)); page.addView(ui.spacer(10));
     page.addView(ui.button("PIN, графический ключ или пароль", false, this::credential));
@@ -57,7 +57,7 @@ public final class NativeLockActivity extends Activity {
       } catch (RuntimeException unavailable) { authenticating = false; credential(); }
       return;
     }
-    BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this).setTitle("Вход в BlackorangeHUB")
+    BiometricPrompt.Builder builder = new BiometricPrompt.Builder(this).setTitle("Вход в BOH")
         .setSubtitle("Подтвердите личность для открытия приложения");
     if (Build.VERSION.SDK_INT >= 30) builder.setAllowedAuthenticators(
         android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG);
@@ -78,7 +78,7 @@ public final class NativeLockActivity extends Activity {
     if (cancellation != null) cancellation.cancel();
     authenticating = false;
     KeyguardManager keyguard = getSystemService(KeyguardManager.class);
-    Intent confirm = keyguard == null ? null : keyguard.createConfirmDeviceCredentialIntent("BlackorangeHUB", "Подтвердите вход в приложение");
+    Intent confirm = keyguard == null ? null : keyguard.createConfirmDeviceCredentialIntent(getString(R.string.app_name), "Подтвердите вход в приложение");
     if (confirm == null) { status.setText("На телефоне не настроен PIN, графический ключ или пароль."); return; }
     credentialPending = true;
     try { startActivityForResult(confirm, CREDENTIAL); }
