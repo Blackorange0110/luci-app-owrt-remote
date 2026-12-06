@@ -1593,7 +1593,6 @@ public final class MainActivity extends Activity {
     card.addView(ui.iconBadge(icon, ui.MUTED, 26));
     card.addView(ui.spacer(6));
     TextView actionTitle = ui.text(title, 14, true);
-    if (support) actionTitle.setTextColor(ui.AMBER);
     card.addView(actionTitle);
     if (subtitle != null && !subtitle.isEmpty()) {
       card.addView(ui.spacer(5));
