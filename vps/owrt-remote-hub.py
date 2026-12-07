@@ -256,7 +256,7 @@ ACME_WEBROOT = STATE_DIR / "acme-webroot"
 ONLINE_AFTER_SECONDS = max(75, int(os.environ.get("OWRT_REMOTE_ONLINE_AFTER", "180")))
 DEFAULT_VLESS_PORT = int(os.environ.get("OWRT_REMOTE_VLESS_PORT", "8445"))
 
-REALITY_LISTEN_PORT = 8443
+REALITY_LISTEN_PORT = int(os.environ.get("OWRT_REMOTE_XRAY_LISTEN_PORT", "8443"))
 DEFAULT_REVERSE_TRANSPORT = os.environ.get("OWRT_REMOTE_REVERSE_TRANSPORT", "tls")
 REALITY_TARGET = os.environ.get("OWRT_REMOTE_REALITY_TARGET", "127.0.0.1:9443")
 REALITY_SNI = os.environ.get("OWRT_REMOTE_REALITY_SNI", "")
@@ -1528,7 +1528,7 @@ def should_preserve_router_vps_fallback(vps_host="", public_url=""):
 
 
 def router_fallback_hub_url(router, fallback_host="", port=8088):
-    host = str((router or {}).get("vps_host") or "").strip()
+    host = str(row_str_value(router, "vps_host") or "").strip()
     host = vps_host_name(host) or vps_host_name(fallback_host) or "127.0.0.1"
     return f"http://{host}:{int(port or 8088)}"
 
