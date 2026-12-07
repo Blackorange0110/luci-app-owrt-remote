@@ -322,20 +322,28 @@ looks_like_ipv4() {
 	return 0
 }
 
-# Reality (sni-mux) требует два РАЗНЫХ домена и не принимает IP: ACME и SNI-mux
-# по IP не работают, а ошибку иначе увидим только на шаге HTTPS, когда Hub уже
-# установлен и повторный install блокируется. Проверяем всегда — в том числе
+# Одно правило для обоих доменов Reality: полноценный публичный FQDN — непустой,
+# без схемы/порта/пути, не IPv4 и не однокомпонентное имя (`hub`). Иначе
+# enable-https.sh отклонит адрес уже после установки Hub, а повторный install
+# блокируется.
+validate_reality_domain() { # validate_reality_domain <значение> <подпись>
+	addr="$1"; label="$2"
+	case "$addr" in
+		''|*/*|*:*|*[!A-Za-z0-9.-]*) die "Для Reality введите $label без схемы, порта и пути." ;;
+	esac
+	looks_like_ipv4 "$addr" && die "Для Reality $label не может быть IPv4: $addr. Направьте DNS A/AAAA на этот VPS."
+	case "$addr" in
+		*.*) ;;
+		*) die "Для Reality $label должен быть полноценным доменом (хотя бы с точкой), а не однокомпонентным именем: $addr." ;;
+	esac
+}
+
+# Reality (sni-mux) требует два РАЗНЫХ домена. Проверяем всегда — в том числе
 # при HUB_CONFIRM=1 и запуске без терминала.
 validate_sni_mux_domains() {
 	[ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ] || return 0
-	case "${OWRT_REMOTE_DOMAIN:-}" in
-		''|*/*|*:*|*[!A-Za-z0-9.-]*) die "Для Reality введите домен панели без схемы, порта и пути." ;;
-	esac
-	looks_like_ipv4 "$OWRT_REMOTE_DOMAIN" && die "Для Reality домен панели не может быть IPv4: $OWRT_REMOTE_DOMAIN. Направьте DNS A/AAAA на этот VPS."
-	case "${OWRT_REMOTE_CAMO_DOMAIN:-}" in
-		''|*[!A-Za-z0-9.-]*) die "Для Reality укажите второй домен без схемы, порта и пути." ;;
-	esac
-	looks_like_ipv4 "$OWRT_REMOTE_CAMO_DOMAIN" && die "Камуфляжный домен Reality не может быть IPv4: $OWRT_REMOTE_CAMO_DOMAIN."
+	validate_reality_domain "${OWRT_REMOTE_DOMAIN:-}" "домен панели"
+	validate_reality_domain "${OWRT_REMOTE_CAMO_DOMAIN:-}" "камуфляжный домен"
 	[ "$OWRT_REMOTE_DOMAIN" != "$OWRT_REMOTE_CAMO_DOMAIN" ] || die "Для Reality нужны два разных домена."
 }
 

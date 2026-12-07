@@ -937,7 +937,7 @@ class SniMuxDomainValidationTests(unittest.TestCase):
     """
 
     def validation_script(self, domain, camo='', mode='sni-mux'):
-        functions = extract(INSTALL, 'validate_sni_mux_domains', 'looks_like_ipv4')
+        functions = extract(INSTALL, 'validate_sni_mux_domains', 'validate_reality_domain', 'looks_like_ipv4')
         script = (PRELUDE +
                   'OWRT_REMOTE_TLS_MODE=' + mode + '\n' +
                   'OWRT_REMOTE_DOMAIN=' + sh_quote(domain) + '\n' +
@@ -956,7 +956,7 @@ class SniMuxDomainValidationTests(unittest.TestCase):
         result = self.validation_script('hub.example', '203.0.113.10')
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('IPv4', result.stderr)
-        self.assertIn('Камуфляжный', result.stderr)
+        self.assertIn('камуфляжный домен', result.stderr)
 
     def test_two_valid_domains_pass(self):
         result = self.validation_script('hub.example', 'camouflage.example')
@@ -972,12 +972,12 @@ class SniMuxDomainValidationTests(unittest.TestCase):
     def test_missing_camouflage_domain_is_rejected(self):
         result = self.validation_script('hub.example', '')
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn('второй домен', result.stderr)
+        self.assertIn('камуфляжный домен', result.stderr)
 
     def test_validation_runs_without_a_terminal(self):
         # HUB_CONFIRM=1 (неинтерактивно) не освобождает от проверки: IP обязан
         # быть отвергнут так же, как и в мастере.
-        functions = extract(INSTALL, 'validate_sni_mux_domains', 'looks_like_ipv4')
+        functions = extract(INSTALL, 'validate_sni_mux_domains', 'validate_reality_domain', 'looks_like_ipv4')
         script = (PRELUDE +
                   'HUB_CONFIRM=1\nOWRT_REMOTE_TLS_MODE=sni-mux\n' +
                   'OWRT_REMOTE_DOMAIN=203.0.113.10\n'
@@ -994,6 +994,18 @@ class SniMuxDomainValidationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(value(result.stdout, 'rc'), '0', result.stdout)
         self.assertNotIn('IPv4', result.stderr)
+
+    def test_single_component_name_is_rejected_for_the_panel_domain(self):
+        # Регрессия повторного ревью: однокомпонентное имя (`hub`) проходило
+        # мастер, а enable-https.sh отклонял его уже после установки Hub.
+        result = self.validation_script('hub', 'camouflage.example')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('однокомпонентным', result.stderr)
+
+    def test_single_component_name_is_rejected_for_the_camouflage_domain(self):
+        result = self.validation_script('hub.example', 'hub')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('однокомпонентным', result.stderr)
 
 
 class RenderXrayEnvTests(unittest.TestCase):
