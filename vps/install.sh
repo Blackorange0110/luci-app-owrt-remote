@@ -207,7 +207,6 @@ write_hub_env() {
 OWRT_REMOTE_TLS_MODE=${OWRT_REMOTE_TLS_MODE}
 OWRT_REMOTE_DOMAIN=${OWRT_REMOTE_DOMAIN:-}
 OWRT_REMOTE_CAMO_DOMAIN=${OWRT_REMOTE_CAMO_DOMAIN:-}
-OWRT_REMOTE_PUBLIC_URL=${OWRT_REMOTE_PUBLIC_URL:-}
 OWRT_REMOTE_ACME_EMAIL=${OWRT_REMOTE_ACME_EMAIL:-}
 
 # Веб-панель (Hub)
@@ -239,16 +238,28 @@ OWRT_REMOTE_HTTP_PORT=${OWRT_REMOTE_HTTP_PORT:-}
 OWRT_REMOTE_HTTPS_PORT=${OWRT_REMOTE_HTTPS_PORT:-}
 OWRT_REMOTE_PANEL_TLS_PORT=${OWRT_REMOTE_PANEL_TLS_PORT:-8444}
 
-# external: готовый сертификат reverse-туннеля от вашего reverse-proxy
-OWRT_REMOTE_REVERSE_TLS_CERT=${OWRT_REMOTE_REVERSE_TLS_CERT:-}
-OWRT_REMOTE_REVERSE_TLS_KEY=${OWRT_REMOTE_REVERSE_TLS_KEY:-}
-OWRT_REMOTE_REVERSE_TLS_SERVER_NAME=${OWRT_REMOTE_REVERSE_TLS_SERVER_NAME:-}
-
 # Firewall (только установщик): auto | keep | off
 OWRT_REMOTE_UFW=${OWRT_REMOTE_UFW}
 EOF
+	# Значения ниже пишутся только когда непустые. Их выставляет vps/enable-https.sh
+	# в drop-in через Environment=, а systemd применяет EnvironmentFile ПОСЛЕ
+	# Environment=: пустое значение из hub.env перебило бы корректный путь
+	# сертификата reverse TLS и публичный URL панели (регрессия «Обновить Xray CFG»).
+	{
+		emit_env OWRT_REMOTE_PUBLIC_URL "${OWRT_REMOTE_PUBLIC_URL:-}"
+		emit_env OWRT_REMOTE_REVERSE_TLS_CERT "${OWRT_REMOTE_REVERSE_TLS_CERT:-}"
+		emit_env OWRT_REMOTE_REVERSE_TLS_KEY "${OWRT_REMOTE_REVERSE_TLS_KEY:-}"
+		emit_env OWRT_REMOTE_REVERSE_TLS_SERVER_NAME "${OWRT_REMOTE_REVERSE_TLS_SERVER_NAME:-}"
+	} | $SUDO tee -a "$HUB_ENV" >/dev/null
 	$SUDO chmod 600 "$HUB_ENV"
 	info "Записан $HUB_ENV"
+}
+
+# Пишет KEY=value только для непустого значения. Иначе пустой плейсхолдер в
+# hub.env (EnvironmentFile) перебивает корректное значение из drop-in systemd.
+emit_env() { # emit_env <name> <value>
+	[ -n "${2:-}" ] || return 0
+	printf '%s=%s\n' "$1" "$2"
 }
 
 # ---- 2. Префлайт портов -----------------------------------------------------
