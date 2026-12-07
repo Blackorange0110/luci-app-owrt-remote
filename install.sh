@@ -517,7 +517,7 @@ install_xray_runtime
 if [ "${ROOT%/}" = "" ]; then
 	# Respect disabled clients and an intentional Remote stop. First-time
 	# installs need OpenWrt config from Hub before a tunnel can be started.
-	if [ "$(uci -q get owrtremote.main.enabled 2>/dev/null || true)" = 1 ]; then
+	if [ "$(uci -q get owrtremote.main.enabled 2>/dev/null || true)" = 1 ] && [ -n "$(uci -q get owrtremote.main.vps_host 2>/dev/null || true)" ]; then
 		run_step config-test /usr/sbin/owrt-remote render-client || die "Xray configuration validation failed"
 		run_step service-enable /etc/init.d/owrt-remote enable
 		if /etc/init.d/owrt-remote running >/dev/null 2>&1; then
@@ -548,3 +548,6 @@ info "LuCI:   Службы -> OpenWrt Remote"
 info "Панель: http://$ip/cgi-bin/owrt-remote?key=$key"
 info "CLI:    owrt-remote doctor"
 info "Xray:   если пишет 'нет Xray', нажми в панели 'Поставить Xray в /tmp' или выполни: owrt-remote install-xray-tmp"
+if [ "${ROOT%/}" = "" ] && [ -z "$(uci -q get owrtremote.main.vps_host 2>/dev/null || true)" ]; then
+	info "Для первого подключения добавьте роутер в Hub и выполните на OpenWrt команды из «OpenWrt config»."
+fi

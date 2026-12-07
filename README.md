@@ -58,8 +58,12 @@ BlackorangeHUB объединяет роутеры OpenWrt в одной веб-
 curl -fsSL "https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main/vps/install.sh" | sudo sh -s -- install
 ```
 
-Установщик предложит режим TLS, адрес и порты. Сохраните созданный пароль
-`admin`. Конфигурация Hub хранится в `/etc/owrt-remote/hub.env`.
+Для первой установки нажмите Enter, чтобы выбрать HTTPS на этом VPS. Укажите
+домен панели или используйте публичный IP. Направьте DNS-записи домена на VPS
+и откройте в firewall провайдера TCP 80 и 443 для панели и TCP 8445 для
+роутеров. Мастер подставит стандартные порты. Для Reality выберите режим 2,
+укажите два домена и откройте TCP 80 и 443.
+Сохраните пароль пользователя `admin`. Конфигурация Hub хранится в `/etc/owrt-remote/hub.env`.
 Для настройки транспорта см. [руководство по TLS и Reality](docs/V130-HUB-REALITY.md).
 
 **2. Установите агент на OpenWrt.**
@@ -68,8 +72,10 @@ curl -fsSL "https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remo
 wget -O - "https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote/main/install.sh" | sh
 ```
 
-Откройте конфигурацию устройства в Hub и примените её на роутере.
-Проверьте агент командами `owrt-remote doctor` и `owrt-remote status`.
+Войдите в Hub, нажмите **Добавить роутер** и откройте **OpenWrt config** в
+карточке. Выполните весь блок команд на роутере по SSH. В Hub нажмите
+**Обновить Xray CFG**. На OpenWrt проверьте `owrt-remote doctor` и
+`owrt-remote heartbeat`, затем откройте LuCI из карточки Hub для проверки туннеля.
 Для действующей установки сначала сверяйте маршрут с
 [руководством по обновлению](docs/OWRT-USER-UPGRADE-GUIDE.ru.md).
 
