@@ -570,6 +570,30 @@ class FirewallTests(unittest.TestCase):
         self.assertIn('reverse-firewall --apply', firewall)
         self.assertNotIn('ufw allow "${OWRT_REMOTE_PORT}/tcp"', firewall.split('managed|sni-mux', 1)[0])
 
+    def test_none_mode_does_not_open_the_panel_port(self):
+        # P2: «локальная проверка» (none) слушает loopback — порт панели 8088
+        # наружу не открывается, остаётся только SSH.
+        functions = extract(INSTALL, 'ssh_listen_ports', 'open_firewall')
+        script = (PRELUDE + STUB_PRELUDE +
+                  stub('ufw', '\nprintf "%s\\n" "$*" >> "$ROOT/ufw.log"\n'
+                              'case "$1" in\n'
+                              '  status) printf "Status: inactive\\n" ;;\n'
+                              '  --force) : > "$ROOT/ufw.enabled" ;;\n'
+                              '  *) : ;;\nesac\nexit 0') +
+                  stub('sshd', '\nprintf "%s\\n" "port 22"\nexit 0') +
+                  '\nOWRT_REMOTE_UFW=auto\nOWRT_REMOTE_TLS_MODE=none\n'
+                  'OWRT_REMOTE_BIND=127.0.0.1\n'
+                  'OWRT_REMOTE_HTTP_PORT=\nOWRT_REMOTE_HTTPS_PORT=\n'
+                  'OWRT_REMOTE_VLESS_PUBLIC_PORT=8445\nOWRT_REMOTE_PORT=8088\n'
+                  'HUB_DIR="$ROOT/absent"\n' + functions +
+                  '\nopen_firewall\n'
+                  'printf "calls=%s\\n" "$(cat "$ROOT/ufw.log" 2>/dev/null | tr "\\n" "|")"\n')
+        result = run(script)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = line_value(result.stdout, 'calls')
+        self.assertIn('allow 22/tcp', calls)
+        self.assertNotIn('allow 8088/tcp', calls)
+
 
 @unittest.skipUnless(WSL or os.name != 'nt', 'нужны настоящие симлинки (WSL или Linux)')
 class ForeignXrayUnitTests(unittest.TestCase):
@@ -819,6 +843,7 @@ class ModeDefaultUnderSetUTests(unittest.TestCase):
         """
         functions = retarget(extract(
             INSTALL, 'prompt', 'configure_wizard', 'apply_mode_defaults',
+            'validate_sni_mux_domains', 'looks_like_ipv4',
             'check_tls_port_compatibility', 'port_conflict', 'check_port',
             'preflight', 'write_hub_env'))
         script = (PRELUDE + STUB_PRELUDE + stub('ss', 'exit 0') +
@@ -859,7 +884,7 @@ class HubEnvModeTests(unittest.TestCase):
         'external': {'BIND': '127.0.0.1', 'XRAY_LISTEN_PORT': '8447',
                      'HTTP_PORT': '', 'HTTPS_PORT': '',
                      'PANEL_TLS_PORT': '8444', 'REALITY_CAMO_PORT': '9443'},
-        'none': {'BIND': '0.0.0.0', 'XRAY_LISTEN_PORT': '8445',
+        'none': {'BIND': '127.0.0.1', 'XRAY_LISTEN_PORT': '8445',
                  'HTTP_PORT': '', 'HTTPS_PORT': '',
                  'PANEL_TLS_PORT': '8444', 'REALITY_CAMO_PORT': '9443'},
     }
@@ -901,6 +926,74 @@ class HubEnvModeTests(unittest.TestCase):
                                  expected['PANEL_TLS_PORT'], result.stdout)
                 self.assertEqual(value(result.stdout, 'OWRT_REMOTE_REALITY_CAMO_PORT'),
                                  expected['REALITY_CAMO_PORT'], result.stdout)
+
+
+class SniMuxDomainValidationTests(unittest.TestCase):
+    """P2: Reality требует два разных домена, IP отвергается ДО установки.
+
+    Дефект приёмки PR #9: мастер принимал IP вместо домена, ошибка всплывала
+    только на шаге HTTPS, когда Hub уже установлен, а повторный install
+    блокировался. Проверка обязана работать и без терминала (HUB_CONFIRM=1).
+    """
+
+    def validation_script(self, domain, camo='', mode='sni-mux'):
+        functions = extract(INSTALL, 'validate_sni_mux_domains', 'looks_like_ipv4')
+        script = (PRELUDE +
+                  'OWRT_REMOTE_TLS_MODE=' + mode + '\n' +
+                  'OWRT_REMOTE_DOMAIN=' + sh_quote(domain) + '\n' +
+                  'OWRT_REMOTE_CAMO_DOMAIN=' + sh_quote(camo) + '\n' +
+                  functions +
+                  '\nvalidate_sni_mux_domains\nprintf "rc=%s\\n" "$?"\n')
+        return run(script)
+
+    def test_ip_address_is_rejected_for_the_panel_domain(self):
+        result = self.validation_script('203.0.113.10', 'camouflage.example')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('IPv4', result.stderr)
+        self.assertIn('домен панели', result.stderr)
+
+    def test_ip_address_is_rejected_for_the_camouflage_domain(self):
+        result = self.validation_script('hub.example', '203.0.113.10')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('IPv4', result.stderr)
+        self.assertIn('Камуфляжный', result.stderr)
+
+    def test_two_valid_domains_pass(self):
+        result = self.validation_script('hub.example', 'camouflage.example')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'rc'), '0', result.stdout)
+        self.assertNotIn('IPv4', result.stderr)
+
+    def test_identical_domains_are_rejected(self):
+        result = self.validation_script('hub.example', 'hub.example')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('разных', result.stderr)
+
+    def test_missing_camouflage_domain_is_rejected(self):
+        result = self.validation_script('hub.example', '')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('второй домен', result.stderr)
+
+    def test_validation_runs_without_a_terminal(self):
+        # HUB_CONFIRM=1 (неинтерактивно) не освобождает от проверки: IP обязан
+        # быть отвергнут так же, как и в мастере.
+        functions = extract(INSTALL, 'validate_sni_mux_domains', 'looks_like_ipv4')
+        script = (PRELUDE +
+                  'HUB_CONFIRM=1\nOWRT_REMOTE_TLS_MODE=sni-mux\n' +
+                  'OWRT_REMOTE_DOMAIN=203.0.113.10\n'
+                  'OWRT_REMOTE_CAMO_DOMAIN=camouflage.example\n' +
+                  functions +
+                  '\nvalidate_sni_mux_domains\nprintf "rc=%s\\n" "$?"\n')
+        result = run(script)
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('IPv4', result.stderr)
+
+    def test_managed_mode_accepts_an_ip(self):
+        # IP-сертификаты допустимы в managed (не Reality): валидация не мешает.
+        result = self.validation_script('203.0.113.10', '', mode='managed')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(value(result.stdout, 'rc'), '0', result.stdout)
+        self.assertNotIn('IPv4', result.stderr)
 
 
 class RenderXrayEnvTests(unittest.TestCase):

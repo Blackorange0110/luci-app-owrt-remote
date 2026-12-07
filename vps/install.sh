@@ -162,12 +162,10 @@ apply_mode_defaults() {
 			;;
 		*) die "OWRT_REMOTE_TLS_MODE должен быть managed|sni-mux|external|none" ;;
 	esac
-	# Без TLS и без reverse-proxy панель обязана слушать не только loopback,
-	# иначе она недоступна вообще.
-	case "$OWRT_REMOTE_TLS_MODE" in
-		none) OWRT_REMOTE_BIND="${OWRT_REMOTE_BIND:-0.0.0.0}" ;;
-		*)    OWRT_REMOTE_BIND="${OWRT_REMOTE_BIND:-127.0.0.1}" ;;
-	esac
+	# Панель слушает loopback во всех режимах: наружу её отдаёт nginx/reverse-proxy
+	# (managed/sni-mux/external), а «локальная проверка» (none) идёт через
+	# SSH-туннель. Явный OWRT_REMOTE_BIND=0.0.0.0 — осознанное публичное открытие.
+	OWRT_REMOTE_BIND="${OWRT_REMOTE_BIND:-127.0.0.1}"
 	OWRT_REMOTE_PORT="${OWRT_REMOTE_PORT:-8088}"
 	# Xray reverse: наружу слушает только sni-mux (за nginx stream); в остальных
 	# режимах роутеры звонят на слушатель напрямую, поэтому 0.0.0.0.
@@ -314,6 +312,33 @@ prompt() { # prompt <подсказка> <default> — читает с tty
 	printf '%s\n' "$value"
 }
 
+# Возвращает 0, если $1 состоит только из цифр и точек (похоже на IPv4, а не на
+# домен). Публичный домен всегда содержит букву в TLD, поэтому строка из одних
+# цифр/точек для Reality неприемлема.
+looks_like_ipv4() {
+	case "$1" in
+		''|*[!0-9.]*) return 1 ;;
+	esac
+	return 0
+}
+
+# Reality (sni-mux) требует два РАЗНЫХ домена и не принимает IP: ACME и SNI-mux
+# по IP не работают, а ошибку иначе увидим только на шаге HTTPS, когда Hub уже
+# установлен и повторный install блокируется. Проверяем всегда — в том числе
+# при HUB_CONFIRM=1 и запуске без терминала.
+validate_sni_mux_domains() {
+	[ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ] || return 0
+	case "${OWRT_REMOTE_DOMAIN:-}" in
+		''|*/*|*:*|*[!A-Za-z0-9.-]*) die "Для Reality введите домен панели без схемы, порта и пути." ;;
+	esac
+	looks_like_ipv4 "$OWRT_REMOTE_DOMAIN" && die "Для Reality домен панели не может быть IPv4: $OWRT_REMOTE_DOMAIN. Направьте DNS A/AAAA на этот VPS."
+	case "${OWRT_REMOTE_CAMO_DOMAIN:-}" in
+		''|*[!A-Za-z0-9.-]*) die "Для Reality укажите второй домен без схемы, порта и пути." ;;
+	esac
+	looks_like_ipv4 "$OWRT_REMOTE_CAMO_DOMAIN" && die "Камуфляжный домен Reality не может быть IPv4: $OWRT_REMOTE_CAMO_DOMAIN."
+	[ "$OWRT_REMOTE_DOMAIN" != "$OWRT_REMOTE_CAMO_DOMAIN" ] || die "Для Reality нужны два разных домена."
+}
+
 configure_wizard() {
 	if [ "$HUB_CONFIRM" = "1" ]; then
 		info "Неинтерактивный режим (HUB_CONFIRM=1): беру значения из env/hub.env."
@@ -356,16 +381,11 @@ configure_wizard() {
 		esac
 	fi
 	apply_mode_defaults
+	validate_sni_mux_domains
 	if [ "$HUB_CONFIRM" != "1" ]; then
 		case "${OWRT_REMOTE_DOMAIN:-}" in
 			''|*/*|*:*|*[!A-Za-z0-9.-]*) die "Введите домен или публичный IPv4 без схемы, порта и пути." ;;
 		esac
-		if [ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ]; then
-			case "${OWRT_REMOTE_CAMO_DOMAIN:-}" in
-				''|*[!A-Za-z0-9.-]*) die "Для Reality укажите второй домен без схемы, порта и пути." ;;
-			esac
-			[ "$OWRT_REMOTE_DOMAIN" != "$OWRT_REMOTE_CAMO_DOMAIN" ] || die "Для Reality нужны два разных домена."
-		fi
 	fi
 }
 
@@ -959,7 +979,8 @@ open_firewall() {
 			$SUDO ufw allow "${OWRT_REMOTE_VLESS_PUBLIC_PORT}/tcp" >/dev/null 2>&1 || true
 			;;
 		none)
-			$SUDO ufw allow "${OWRT_REMOTE_PORT}/tcp" >/dev/null 2>&1 || true
+			# Локальная проверка: панель на loopback, порт наружу не открываем —
+			# доступ через SSH-туннель. Явное публичное открытие — вручную.
 			;;
 	esac
 	# Фактический Reverse TLS порт определяется конфигом Hub. Правило ставится
@@ -1084,7 +1105,7 @@ print_result() {
 			fi
 			;;
 		external)  info "Панель: через ваш reverse-proxy -> http://127.0.0.1:${OWRT_REMOTE_PORT}" ;;
-		none)      info "Панель: http://${OWRT_REMOTE_DOMAIN:-${OWRT_REMOTE_BIND}}:${OWRT_REMOTE_PORT}/" ;;
+		none)      info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/ (локальная проверка; доступ через SSH-туннель)" ;;
 	esac
 	info "Вход: $HUB_LOGIN / $HUB_PASSWORD"
 	# Только измеренные факты: строки ниже заполняются проверками, а не
@@ -1092,7 +1113,7 @@ print_result() {
 	case "${WEB_ENTRY_STATE:-}" in
 		ok)
 			if [ "$OWRT_REMOTE_TLS_MODE" = "none" ]; then
-				info "Публичный вход: http ${WEB_ENTRY_HTTP:-?} на 127.0.0.1:${OWRT_REMOTE_PORT}"
+				info "Локальный вход: http ${WEB_ENTRY_HTTP:-?} на 127.0.0.1:${OWRT_REMOTE_PORT} (наружу не открыт)"
 			else
 				info "Публичный вход: http :${OWRT_REMOTE_HTTP_PORT} -> ${WEB_ENTRY_HTTP:-?} (редирект на HTTPS), https /health -> ${WEB_ENTRY_HTTPS:-?}"
 			fi
@@ -1129,7 +1150,7 @@ print_result() {
 		managed) info "Firewall провайдера — TCP 80 и 443 для панели, ${OWRT_REMOTE_VLESS_PUBLIC_PORT} для роутеров." ;;
 		sni-mux) info "Firewall провайдера — TCP 80 для выдачи сертификата, 443 для панели и роутеров." ;;
 		external) info "Firewall провайдера — TCP ${OWRT_REMOTE_VLESS_PUBLIC_PORT} для роутеров. Веб-порты задаёт внешний прокси." ;;
-		none) info "Порт HTTP-панели — TCP ${OWRT_REMOTE_PORT}. Ограничьте доступ к нему доверенной сетью." ;;
+		none) info "Локальная проверка: панель на loopback:${OWRT_REMOTE_PORT}, наружу порт не открыт. Доступ — через SSH-туннель." ;;
 	esac
 	info ""
 	if [ "${XRAY_STATE:-}" = "active" ]; then
