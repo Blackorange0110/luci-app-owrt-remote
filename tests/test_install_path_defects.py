@@ -1007,6 +1007,53 @@ class SniMuxDomainValidationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn('однокомпонентным', result.stderr)
 
+    def https_reality_regex(self):
+        # Источник истины — enable-https.sh: тот grep, которым он отвергает
+        # Reality-домены уже после установки Hub.
+        match = re.search(r"grep -Eq '(\^\(\[a-z0-9\][^']*)'", HTTPS)
+        self.assertIsNotNone(match, 'enable-https.sh: не найден шаблон FQDN для Reality')
+        return match.group(1)
+
+    def wizard_reality_regex(self):
+        body = extract(INSTALL, 'validate_reality_domain')
+        match = re.search(r"grep -Eq '(\^\(\[a-z0-9\][^']*)'", body)
+        self.assertIsNotNone(match, 'install.sh: validate_reality_domain обязан использовать тот же grep -Eq')
+        return match.group(1)
+
+    def test_reality_domain_uses_the_same_pattern_as_enable_https(self):
+        # Мастер обязан применять ровно тот шаблон, что enable-https.sh: адрес,
+        # принятый мастером, не имеет права отвалиться после установки.
+        self.assertEqual(self.wizard_reality_regex(), self.https_reality_regex())
+
+    def wizard_reality_verdict(self, addr):
+        functions = extract(INSTALL, 'validate_reality_domain', 'looks_like_ipv4')
+        script = (PRELUDE + functions +
+                  '\nvalidate_reality_domain ' + sh_quote(addr) + ' "домен"\n')
+        return run(script).returncode == 0
+
+    def https_reality_verdict(self, addr):
+        script = (PRELUDE +
+                  "printf '%s\\n' " + sh_quote(addr) +
+                  ' | grep -Eq ' + sh_quote(self.https_reality_regex()) + '\n')
+        return run(script).returncode == 0
+
+    def test_reality_domain_verdicts_match_enable_https(self):
+        # Совпадение результатов на краевых случаях. `hub..example.com` (пустая
+        # метка) проходил мастер, а enable-https.sh отклонял после установки —
+        # дефект повторного ревью PR #9.
+        cases = ['hub.example', 'hub..example.com', 'hub.example.com',
+                 '-hub.example', 'hub-.example', 'hub.example-',
+                 'hub.1com', 'hub.example.c', 'hub', 'Hub.Example.Com']
+        for addr in cases:
+            with self.subTest(addr=addr):
+                self.assertEqual(self.wizard_reality_verdict(addr),
+                                 self.https_reality_verdict(addr), addr)
+
+    def test_empty_label_between_dots_is_rejected(self):
+        result = self.validation_script('hub..example.com', 'camouflage.example')
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn('FQDN', result.stderr)
+
 
 class RenderXrayEnvTests(unittest.TestCase):
     """D2: render-xray получает сертификат reverse TLS и Reality из установки.
