@@ -1528,7 +1528,7 @@ def should_preserve_router_vps_fallback(vps_host="", public_url=""):
 
 
 def router_fallback_hub_url(router, fallback_host="", port=8088):
-    host = str((router or {}).get("vps_host") or "").strip()
+    host = str(row_str_value(router, "vps_host") or "").strip()
     host = vps_host_name(host) or vps_host_name(fallback_host) or "127.0.0.1"
     return f"http://{host}:{int(port or 8088)}"
 
