@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -39,6 +41,86 @@ def stop_vm(proc):
             proc.wait(timeout=10)
 
 
+V201_7_TAG = "v201-7"
+V201_7_COMMIT = "86957dd21a0e16bb205755979cd33158fe2e997c"
+
+
+def build_v201_7_baseline(release, extension, destination):
+    """Build the exact approved predecessor, for VM testing only."""
+    root = package.ROOT
+    subprocess.run(["git", "fetch", "--no-tags", "origin", "refs/tags/" + V201_7_TAG],
+                   cwd=root, check=True)
+    commit = subprocess.check_output(["git", "rev-parse", "FETCH_HEAD^{commit}"],
+                                     cwd=root, text=True).strip()
+    if commit != V201_7_COMMIT:
+        raise ValueError(f"{V201_7_TAG} does not match the pinned commit")
+    series = release.rsplit(".", 1)[0]
+    arch = "noarch" if extension == ".apk" else "all"
+    name = f"{package.PACKAGE}_201-r7_openwrt-{series}_{arch}{extension}"
+    with tempfile.TemporaryDirectory(prefix="owrt-v201-7-source-") as directory:
+        work = Path(directory)
+        # Use the verified current builder with the older, unmodified payload and recipe.
+        # Neither the tagged build tooling nor release credentials are needed.
+        archive = subprocess.check_output(["git", "archive", commit, "--", "files", "package"], cwd=root)
+        subprocess.run(["tar", "-xf", "-", "-C", directory], input=archive, check=True)
+        scripts = work / "scripts"
+        scripts.mkdir()
+        builder = scripts / "openwrt_package.py"
+        shutil.copyfile(Path(package.__file__), builder)
+        env = dict(os.environ, GITHUB_SHA=commit)
+        for key in ("GITHUB_TOKEN", "GH_TOKEN", "OPENWRT_APK_SIGNING_KEY"):
+            env.pop(key, None)
+        output = work / "built"
+        subprocess.run([sys.executable, str(builder), "build", "--release", release,
+                        "--target", "x86", "--subtarget", "64", "--arch", "x86_64",
+                        "--output", str(output)], cwd=work, env=env, check=True)
+        digest = package.checksum((output / "SHA256SUMS").read_text(), name)
+        if package.sha256(output / name) != digest:
+            raise ValueError("Rebuilt v201-7 baseline checksum mismatch")
+        shutil.copyfile(output / name, destination)
+    print(f"VM-only baseline from {V201_7_TAG} ({commit}): SHA256 {digest}", flush=True)
+    return f"tagged source {V201_7_TAG} ({commit})", digest
+
+
+def upgrade_baseline(release, extension, destination):
+    version, revision = package.versions()
+    if int(revision) <= 1:
+        return None
+    series = release.rsplit(".", 1)[0]
+    try:
+        tag, name = package.previous_published_package(version, revision, series, extension)
+    except package.NoPublishedPredecessor:
+        if (version, revision) != ("201", "8"):
+            raise
+        return build_v201_7_baseline(release, extension, destination)
+    print("Previous published package: " + tag + " / " + name, flush=True)
+    url, digest = package.release_asset(tag, name)
+    package.download(url, destination, digest)
+    return f"published release {tag} ({name})", digest
+
+
+def update_vm_feeds(remote, release, apk):
+    if release in {"23.05.6", "24.10.8", "25.12.6"}:
+        # Use the verified official archive in these disposable VM jobs.
+        # Several indexes, signatures, and packages failed on the primary
+        # service. Keep the same release paths, keys and native verification.
+        old = package.DOWNLOADS + release + "/"
+        new = package.ARCHIVE_DOWNLOADS + release + "/"
+        config = "/etc/apk/repositories.d/distfeeds.list" if apk else "/etc/opkg/distfeeds.conf"
+        print(f"Using official OpenWrt archive for the {release} VM feeds", flush=True)
+        remote(
+            "set -e; cfg=" + shlex.quote(config) + "; tmp=$(mktemp); "
+            "awk -v old=" + shlex.quote(old) + " -v new=" + shlex.quote(new)
+            + """ '/^[[:space:]]*#/ { print; next }
+                 { for (i=1; i<=NF; i++) if (index($i, old) == 1) {
+                       $i = new substr($i, length(old)+1); count++
+                   }; print }
+                 END { if (!count) exit 1 }' """
+            + '"$cfg" >"$tmp"; cat "$tmp" >"$cfg"; rm -f "$tmp"'
+        )
+    remote("apk update" if apk else "opkg update", timeout=300)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", required=True)
@@ -55,19 +137,14 @@ def main():
         parser.error("one main package and one real upgrade fixture are required")
     candidate, fixture = candidates[0], fixtures[0]
     apk = candidate.suffix == ".apk"
-    # Verify upgrades from the previously published package as well as the
-    # synthetic next revision. Old Release assets/tags remain immutable.
-    version, revision = package.versions()
-    baseline = None
-    if int(revision) > 1:
-        series = '.'.join(args.release.split('.')[:2])
-        tag,name=package.previous_published_package(version,revision,series,candidate.suffix)
-        print('Previous published package: '+tag+' / '+name,flush=True)
-        url, expected = package.release_asset(tag, name)
-        baseline = source / 'test-fixtures' / ('previous-release' + candidate.suffix)
-        package.download(url, baseline, expected)
+    # Keep both real version upgrades: the predecessor and the synthetic next revision.
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
+    baseline = source / "test-fixtures" / ("previous-release" + candidate.suffix)
+    baseline_details = upgrade_baseline(args.release, candidate.suffix, baseline)
+    if baseline_details:
+        description, digest = baseline_details
+        (output / "upgrade-baseline.txt").write_text(f"{description}\nSHA256 {digest}\n")
     port = free_port()
     ssh = ["ssh", "-p", str(port), "-o", "BatchMode=yes", "-o", "ConnectTimeout=3",
            "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=" + str(output / "known_hosts"),
@@ -125,7 +202,7 @@ def main():
             else:
                 raise RuntimeError("OpenWrt VM did not boot within the test deadline")
             remote("set -e; uci set network.lan.gateway=192.168.1.2; uci set network.lan.dns=192.168.1.3; uci commit network; /etc/init.d/network reload; sleep 2")
-            remote("apk update" if apk else "opkg update", timeout=300)
+            update_vm_feeds(remote, args.release, apk)
             origin = "http://192.168.1.2:" + str(server.server_port) + "/"
             remote("set -e; wget -qO /tmp/remote-package" + candidate.suffix + " " + shlex.quote(origin + candidate.name) +
                    "; wget -qO /tmp/remote-upgrade" + candidate.suffix + " " + shlex.quote(origin + "test-fixtures/" + fixture.name))
@@ -153,12 +230,17 @@ def main():
             print("Testing remove, preserved state, and migration from unowned overlay files", flush=True)
             remote(remove + " " + package.PACKAGE, timeout=180)
             remote("set -e; test ! -e /usr/sbin/owrt-remote; test ! -e /www/cgi-bin/owrt-remote; test ! -e /etc/init.d/owrt-remote; sha256sum -c /tmp/remote-before.sha256")
-            if baseline:
-                print('Testing upgrade from the previous published Release', flush=True)
+            if baseline_details:
+                print(f"Testing upgrade from {description}", flush=True)
                 remote('wget -qO /tmp/remote-previous' + candidate.suffix + ' ' + shlex.quote(origin + 'test-fixtures/' + baseline.name))
                 baseline_install = 'apk add --allow-untrusted' if apk else 'opkg install'
                 remote(baseline_install + ' /tmp/remote-previous' + candidate.suffix, timeout=300)
+                tagged_baseline = description.startswith("tagged source ")
+                if tagged_baseline:
+                    remote('test "$(cat /usr/share/owrt-remote/panel-version)" = "201 7"')
                 remote(install + ' /tmp/remote-package' + candidate.suffix, timeout=300)
+                if tagged_baseline:
+                    remote('test "$(cat /usr/share/owrt-remote/panel-version)" = "201 8"')
                 helper = 'usr/lib/owrt-remote/tachyon.sh'
                 digest = hashlib.sha256(package.payload()[helper][0]).hexdigest()
                 remote('set -e; sha256sum -c /tmp/remote-before.sha256; test "$(sha256sum /' + helper + ' | cut -d\" \" -f1)" = ' + digest)
