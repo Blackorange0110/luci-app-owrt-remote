@@ -122,6 +122,10 @@ def release_asset(tag, filename):
     return expected_url, digest.removeprefix('sha256:')
 
 
+class NoPublishedPredecessor(ValueError):
+    """The release listing contains no matching earlier package."""
+
+
 def previous_published_package(version, revision, series, extension):
     """Find an existing published predecessor, allowing skipped local revisions."""
     headers={'User-Agent':'OpenWrt-Remote-package-builder','Accept':'application/vnd.github+json'}
@@ -143,7 +147,7 @@ def previous_published_package(version, revision, series, extension):
             if any(asset.get('name')==name for asset in release.get('assets',[])):
                 candidates.append((old_version,number,release['tag_name'],name))
         if len(releases)<100:break
-    if not candidates:raise ValueError('No published predecessor package for this series')
+    if not candidates:raise NoPublishedPredecessor('No published predecessor package for this series')
     _,_,tag,name=max(candidates)
     return tag,name
 

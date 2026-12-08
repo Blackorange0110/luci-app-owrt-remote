@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("openwrt_package", ROOT / "scripts/openwrt_package.py")
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
+vm_spec = importlib.util.spec_from_file_location("openwrt_vm", ROOT / "scripts/test-openwrt-package-vm.py")
+vm = importlib.util.module_from_spec(vm_spec)
+with mock.patch.dict(sys.modules, {"openwrt_package": p}):
+    vm_spec.loader.exec_module(vm)
 SH = shutil.which("sh") or str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/usr/bin/sh.exe")
 
 
@@ -38,6 +42,43 @@ class PackageTests(unittest.TestCase):
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(b'[]')):
             with self.assertRaisesRegex(ValueError,'No published predecessor'):
                 p.previous_published_package('125','9','24.10','.ipk')
+
+    def test_tagged_baseline_only_for_v201_8_when_published_predecessor_is_absent(self):
+        target = self.root / "previous-release.ipk"
+        with mock.patch.object(p, "versions", return_value=("201", "8")), \
+                mock.patch.object(p, "previous_published_package",
+                                  side_effect=p.NoPublishedPredecessor("no older package")), \
+                mock.patch.object(vm, "build_v201_7_baseline", return_value=("v201-7", "a" * 64)) as build:
+            self.assertEqual(vm.upgrade_baseline("24.10.8", ".ipk", target), ("v201-7", "a" * 64))
+            build.assert_called_once_with("24.10.8", ".ipk", target)
+        for version, reason in [(("201", "9"), p.NoPublishedPredecessor("no older package")),
+                                (("201", "8"), ValueError("invalid Release list"))]:
+            with mock.patch.object(p, "versions", return_value=version), \
+                    mock.patch.object(p, "previous_published_package", side_effect=reason), \
+                    mock.patch.object(vm, "build_v201_7_baseline") as build:
+                with self.assertRaises(type(reason)):
+                    vm.upgrade_baseline("24.10.8", ".ipk", target)
+                build.assert_not_called()
+
+    def test_published_baseline_remains_preferred_and_requires_integrity(self):
+        target = self.root / "previous-release.apk"
+        with mock.patch.object(p, "versions", return_value=("201", "8")), \
+                mock.patch.object(p, "previous_published_package", return_value=("v201-r4", "older.apk")), \
+                mock.patch.object(p, "release_asset", return_value=("https://example.test/older.apk", "a" * 64)), \
+                mock.patch.object(p, "download", side_effect=ValueError("SDK SHA256 mismatch")) as download, \
+                mock.patch.object(vm, "build_v201_7_baseline") as build:
+            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                vm.upgrade_baseline("25.12.6", ".apk", target)
+            download.assert_called_once_with("https://example.test/older.apk", target, "a" * 64)
+            build.assert_not_called()
+
+    def test_tagged_baseline_rejects_moved_tag_before_build(self):
+        with mock.patch.object(vm.subprocess, "run") as run, \
+                mock.patch.object(vm.subprocess, "check_output", return_value="b" * 40):
+            with self.assertRaisesRegex(ValueError, "pinned commit"):
+                vm.build_v201_7_baseline("24.10.8", ".ipk", self.root / "previous-release.ipk")
+            run.assert_called_once_with(["git", "fetch", "--no-tags", "origin", "refs/tags/v201-7"],
+                                        cwd=p.ROOT, check=True)
 
     def test_first_new_version_upgrades_from_previous_published_version(self):
         old=p.PACKAGE+'_125-r9_openwrt-24.10_all.ipk'
