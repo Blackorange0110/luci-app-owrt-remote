@@ -71,13 +71,24 @@ jobs:
           import openwrt_package as p
           expected = p.release_tag()
           tag = os.environ['RELEASE_TAG'] or expected
-          if os.environ['PUBLISH_REQUESTED'] == 'true' and tag != expected:
+          manual = os.environ['MANUAL_PUBLISH'] == 'true'
+          legacy_201_8 = manual and tag == 'v201-8' and expected == 'v201-r8'
+          if os.environ['PUBLISH_REQUESTED'] == 'true' and tag != expected and not legacy_201_8:
               raise SystemExit('Release tag must match PKG_VERSION and PKG_RELEASE (vVERSION or vVERSION-rREVISION)')
-          if os.environ['MANUAL_PUBLISH'] == 'true':
+          if manual:
               # Retry corrected build tooling without moving an existing tag.
               # Runtime files must match; packaging tools/metadata may be fixed.
               subprocess.run(['git', 'fetch', '--no-tags', 'origin', 'tag', tag], check=True)
-              subprocess.run(['git', 'diff', '--exit-code', tag, 'HEAD', '--', 'files', 'package/luci-app-owrt-remote/root'], check=True)
+              if legacy_201_8:
+                  published = '887e197e42ceff62b932b27f4b39696b1282dfa0'
+                  resolved = subprocess.check_output(['git', 'rev-parse', tag + '^{commit}'], text=True).strip()
+                  if resolved != published:
+                      raise SystemExit('Published v201-8 tag must not move')
+                  subprocess.run(['git', 'diff', '--exit-code', published, 'HEAD', '--',
+                                  'vps', 'files', 'package', 'root', 'router-update.manifest',
+                                  'router-update.manifest.sig'], check=True)
+              else:
+                  subprocess.run(['git', 'diff', '--exit-code', tag, 'HEAD', '--', 'files', 'package/luci-app-owrt-remote/root'], check=True)
           with open(os.environ['GITHUB_OUTPUT'], 'a') as f:
               f.write('tag=' + tag + '\n')
           PY
@@ -227,7 +238,15 @@ jobs:
           if [[ -f owrt-remote-packages.pem ]]; then echo owrt-remote-packages.pem >> ../release-files.txt; fi
           mkdir ../publish-files
           while read -r name; do cp "$name" ../publish-files/; done < ../release-files.txt
+      - name: Attach packages to the existing v201-8 release
+        if: needs.matrix.outputs.release_tag == 'v201-8'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh release view v201-8 --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = false
+          gh release upload v201-8 --repo "$GITHUB_REPOSITORY" publish-files/*
       - uses: softprops/action-gh-release@v2
+        if: needs.matrix.outputs.release_tag != 'v201-8'
         with:
           tag_name: ${{ needs.matrix.outputs.release_tag }}
           generate_release_notes: true
