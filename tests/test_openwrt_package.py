@@ -93,6 +93,80 @@ class PackageTests(unittest.TestCase):
         with mock.patch.object(p,'get_text',side_effect=[index,'invalid checksum file']):
             with self.assertRaises(ValueError):p.sdk_metadata('https://downloads.openwrt.org/releases/')
 
+    def test_missing_primary_metadata_uses_official_archive_for_same_target(self):
+        target = "25.12.6/targets/x86/generic/"
+        primary, archive = p.DOWNLOADS + target, p.ARCHIVE_DOWNLOADS + target
+        name = "openwrt-sdk-test.Linux-x86_64.tar.zst"
+        digest = "a" * 64
+        index = f'<a href="{name}">SDK</a>'
+        for unavailable in (TimeoutError("timeout"),
+                            p.urllib.error.HTTPError(primary, 503, "unavailable", {}, None),
+                            "<html>incomplete index</html>"):
+            with self.subTest(unavailable=unavailable), mock.patch.object(
+                p, "get_text", side_effect=[unavailable, index, f"{digest} *{name}"]
+            ) as get:
+                self.assertEqual(p.sdk_source(target), (name, digest, (archive,)))
+                self.assertEqual(get.mock_calls, [mock.call(primary), mock.call(archive),
+                                                  mock.call(archive + "sha256sums")])
+
+    def test_ambiguous_primary_metadata_never_defers_to_archive(self):
+        target = "25.12.6/targets/x86/generic/"
+        name = "openwrt-sdk-test.Linux-x86_64.tar.zst"
+        index = f'<a href="{name}">SDK</a>'
+        sums = ("a" * 64) + f" *{name}\n" + ("b" * 64) + f" *{name}\n"
+        with mock.patch.object(p, "get_text", side_effect=[index, sums]) as get:
+            with self.assertRaisesRegex(ValueError, "ambiguous SHA256"):
+                p.sdk_source(target)
+            self.assertEqual(get.call_count, 2)
+
+    def test_archive_download_uses_primary_digest_and_rejects_bad_bytes(self):
+        name = "sdk.tar.zst"
+        contents = b"example SDK bytes"
+        expected = p.hashlib.sha256(contents).hexdigest()
+        bases = (p.DOWNLOADS, p.ARCHIVE_DOWNLOADS)
+        destination = self.root / name
+        for arc_bytes in (b"incorrect SDK", contents):
+            for failure in ("timeout", "503", "incomplete"):
+                with self.subTest(archive=arc_bytes, failure=failure):
+                    def open_url(request, **kwargs):
+                        if request.full_url == p.ARCHIVE_DOWNLOADS + name:
+                            # Failed partial content from the primary is not carried to the mirror.
+                            self.assertIsNone(request.get_header("Range"))
+                            return io.BytesIO(arc_bytes)
+                        if failure == "timeout":
+                            raise TimeoutError("primary timed out")
+                        if failure == "503":
+                            raise p.urllib.error.HTTPError(request.full_url, 503, "unavailable", {}, None)
+                        response = io.BytesIO(b"short")
+                        response.headers = {"Content-Length": "50"}
+                        return response
+
+                    with mock.patch.object(p.urllib.request, "urlopen", side_effect=open_url) as network, \
+                            mock.patch.object(p.time, "sleep"):
+                        if arc_bytes != contents:
+                            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                                p.download_sdk(bases, name, destination, expected)
+                            self.assertFalse(destination.exists())
+                        else:
+                            p.download_sdk(bases, name, destination, expected)
+                            self.assertEqual(destination.read_bytes(), contents)
+                            destination.unlink()
+                        urls = [call.args[0].full_url for call in network.call_args_list]
+                        self.assertEqual(urls[:3], [p.DOWNLOADS + name] * 3)
+                        self.assertLessEqual(len(urls), 6)
+                    self.assertFalse(destination.with_name(name + ".partial").exists())
+
+    def test_corrupt_primary_sdk_does_not_attempt_archive(self):
+        name = "sdk.tar.zst"
+        destination = self.root / name
+        with mock.patch.object(p.urllib.request, "urlopen",
+                               side_effect=lambda *a, **k: io.BytesIO(b"invalid")) as network, \
+                mock.patch.object(p.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                p.download_sdk((p.DOWNLOADS, p.ARCHIVE_DOWNLOADS), name, destination, "a" * 64)
+        self.assertEqual([call.args[0].full_url for call in network.call_args_list], [p.DOWNLOADS + name] * 3)
+        self.assertFalse(destination.exists())
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="owrt-package-tests-")
         self.addCleanup(self.temp.cleanup)
