@@ -317,7 +317,7 @@ def download_sdk(bases, name, path, expected):
         print("Downloading verified SDK: " + url, flush=True)
         try:
             download(url, path, expected)
-            return
+            return url
         except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead,
                 IncompleteSDKDownload) as error:
             if i + 1 == len(bases) or not source_unavailable(error, allow_missing=True):
@@ -619,7 +619,7 @@ def build(args):
         cache = os.environ.get("OPENWRT_SDK_CACHE")
         archive = (Path(cache).expanduser() if cache else work) / name
         archive.parent.mkdir(parents=True, exist_ok=True)
-        download_sdk(bases, name, archive, expected)
+        sdk_url = download_sdk(bases, name, archive, expected)
         subprocess.run(["tar", "-xf", str(archive), "-C", str(work)], check=True)
         directories = list(work.glob("openwrt-sdk-*/"))
         if len(directories) != 1:
@@ -665,7 +665,7 @@ def build(args):
         report = {"package": PACKAGE, "version": version, "package_release": release,
                   "source_commit": os.environ.get("GITHUB_SHA"),
                   "openwrt": args.release, "series": series, "target": f"{args.target}/{args.subtarget}",
-                  "architecture_test": args.arch, "sdk": {"url": base + name, "sha256": expected},
+                  "architecture_test": args.arch, "sdk": {"url": sdk_url, "sha256": expected},
                   "package_asset": verified, "signed": bool(signing_key)}
         (output / f"report-{series}-{args.arch}.json").write_text(json.dumps(report, indent=2) + "\n")
         (output / "SHA256SUMS").write_text(f"{verified['sha256']}  {dest.name}\n")

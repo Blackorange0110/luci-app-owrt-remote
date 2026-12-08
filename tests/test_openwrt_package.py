@@ -148,7 +148,8 @@ class PackageTests(unittest.TestCase):
                                 p.download_sdk(bases, name, destination, expected)
                             self.assertFalse(destination.exists())
                         else:
-                            p.download_sdk(bases, name, destination, expected)
+                            url = p.download_sdk(bases, name, destination, expected)
+                            self.assertEqual(url, p.ARCHIVE_DOWNLOADS + name)
                             self.assertEqual(destination.read_bytes(), contents)
                             destination.unlink()
                         urls = [call.args[0].full_url for call in network.call_args_list]
@@ -166,6 +167,37 @@ class PackageTests(unittest.TestCase):
                 p.download_sdk((p.DOWNLOADS, p.ARCHIVE_DOWNLOADS), name, destination, "a" * 64)
         self.assertEqual([call.args[0].full_url for call in network.call_args_list], [p.DOWNLOADS + name] * 3)
         self.assertFalse(destination.exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "the SDK build requires Linux")
+    def test_build_writes_verified_sdk_url_and_sums_to_release_report(self):
+        target = "24.10.8/targets/x86/generic/"
+        bases = (p.DOWNLOADS + target, p.ARCHIVE_DOWNLOADS + target)
+        name = "openwrt-sdk-test.Linux-x86_64.tar.zst"
+        sdk_digest = "a" * 64
+        package_digest = "b" * 64
+        args = p.argparse.Namespace(release="24.10.8", target="x86", subtarget="generic",
+                                    arch="x86", output=str(self.root), jobs=1,
+                                    signing_key=None, upgrade_fixture=False)
+
+        def tool_run(command, **kwargs):
+            if command[0] == "tar":
+                folder = Path(command[-1]) / "openwrt-sdk-fixture/bin/packages"
+                folder.mkdir(parents=True)
+                (folder / f"{p.PACKAGE}_201-r8_all.ipk").write_bytes(b"fixture package")
+
+        with mock.patch.object(p, "sdk_source", return_value=(name, sdk_digest, bases)), \
+                mock.patch.object(p, "download_sdk", return_value=bases[1] + name) as download, \
+                mock.patch.object(p.subprocess, "run", side_effect=tool_run), \
+                mock.patch.object(p, "prepare"), \
+                mock.patch.object(p, "verify_package", return_value={"sha256": package_digest}):
+            p.build(args)
+
+        report = json.loads((self.root / "report-24.10-x86.json").read_text())
+        self.assertEqual(report["sdk"], {"url": bases[1] + name, "sha256": sdk_digest})
+        self.assertEqual(download.call_args.args[3], sdk_digest)
+        asset = report["package_asset"]["file"]
+        self.assertEqual((self.root / asset).read_bytes(), b"fixture package")
+        self.assertEqual((self.root / "SHA256SUMS").read_text(), f"{package_digest}  {asset}\n")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="owrt-package-tests-")
