@@ -100,31 +100,25 @@ def upgrade_baseline(release, extension, destination):
 
 
 def update_vm_feeds(remote, release, apk):
-    if apk or release != "23.05.6":
-        remote("apk update" if apk else "opkg update", timeout=300)
-        return
-    first = remote("opkg update", timeout=300, check=False)
-    if first.returncode == 0:
-        return
-    details = (first.stdout + first.stderr).decode("utf-8", "replace")
-    address = package.DOWNLOADS + release + "/packages/x86_64/telephony"
-    failures = re.findall(r"^\s*\* opkg_download: Failed to download (\S+), wget returned \d+\.$",
-                          details, re.M)
-    if failures != [address + "/Packages.sig"] or "Signature check failed" in details:
-        raise RuntimeError("opkg update failed before testing installed packages:\n" + details)
-
-    # Move only the affected feed in this disposable VM. opkg still obtains
-    # and verifies its index and signature with OpenWrt's built-in keys.
-    old = "src/gz openwrt_telephony " + address
-    new = "src/gz openwrt_telephony " + package.ARCHIVE_DOWNLOADS + release + "/packages/x86_64/telephony"
-    print("Retrying the OpenWrt telephony feed on the official archive (signature checks enabled)", flush=True)
-    remote(
-        "set -e; cfg=/etc/opkg/distfeeds.conf; tmp=$(mktemp); "
-        "awk -v old=" + shlex.quote(old) + " -v new=" + shlex.quote(new)
-        + """ '$0 == old { print new; count++; next } { print } END { if (count != 1) exit 1 }' """
-        + '"$cfg" >"$tmp"; cat "$tmp" >"$cfg"; rm -f "$tmp"'
-    )
-    remote("opkg update", timeout=300)
+    if release in {"23.05.6", "24.10.8", "25.12.6"}:
+        # Use the verified official archive in these disposable VM jobs.
+        # Several indexes, signatures, and packages failed on the primary
+        # service. Keep the same release paths, keys and native verification.
+        old = package.DOWNLOADS + release + "/"
+        new = package.ARCHIVE_DOWNLOADS + release + "/"
+        config = "/etc/apk/repositories.d/distfeeds.list" if apk else "/etc/opkg/distfeeds.conf"
+        print(f"Using official OpenWrt archive for the {release} VM feeds", flush=True)
+        remote(
+            "set -e; cfg=" + shlex.quote(config) + "; tmp=$(mktemp); "
+            "awk -v old=" + shlex.quote(old) + " -v new=" + shlex.quote(new)
+            + """ '/^[[:space:]]*#/ { print; next }
+                 { for (i=1; i<=NF; i++) if (index($i, old) == 1) {
+                       $i = new substr($i, length(old)+1); count++
+                   }; print }
+                 END { if (!count) exit 1 }' """
+            + '"$cfg" >"$tmp"; cat "$tmp" >"$cfg"; rm -f "$tmp"'
+        )
+    remote("apk update" if apk else "opkg update", timeout=300)
 
 
 def main():
