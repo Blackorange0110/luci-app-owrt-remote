@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 import urllib.error
@@ -66,11 +67,18 @@ class TLSDefaultsTests(unittest.TestCase):
             with self.assertRaises(ValueError):hub.client_transport_settings('hub.example','none')
 
     def test_current_versions_are_synchronized(self):
-        self.assertEqual((ROOT/'files/usr/share/owrt-remote/panel-version').read_text().strip(),'201 3')
-        self.assertIn('PKG_VERSION:=201',(ROOT/'package/luci-app-owrt-remote/Makefile').read_text())
-        self.assertIn('PKG_RELEASE:=3',(ROOT/'package/luci-app-owrt-remote/Makefile').read_text())
-        self.assertEqual(hub.HUB_LOADED_VERSION,'v201')
-        self.assertEqual(hub.HUB_PACKAGE_RELEASE,3)
+        recipe = (ROOT / 'package/luci-app-owrt-remote/Makefile').read_text(encoding='utf-8')
+        version = {}
+        for field in ('PKG_VERSION', 'PKG_RELEASE'):
+            matches = re.findall(rf'^{field}:=([0-9]+)$', recipe, re.MULTILINE)
+            self.assertEqual(len(matches), 1, f'Makefile must define {field} once as an integer')
+            version[field] = matches[0]
+        package_version, package_release = version['PKG_VERSION'], version['PKG_RELEASE']
+
+        panel = (ROOT / 'files/usr/share/owrt-remote/panel-version').read_text(encoding='utf-8').strip()
+        self.assertEqual(panel, f'{package_version} {package_release}', 'Panel and Makefile disagree')
+        self.assertEqual(hub.HUB_LOADED_VERSION, f'v{package_version}', 'Hub and Makefile versions disagree')
+        self.assertEqual(hub.HUB_PACKAGE_RELEASE, int(package_release), 'Hub and Makefile releases disagree')
 
 
 if __name__=='__main__':unittest.main()
