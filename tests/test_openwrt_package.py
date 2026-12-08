@@ -72,6 +72,32 @@ class PackageTests(unittest.TestCase):
             download.assert_called_once_with("https://example.test/older.apk", target, "a" * 64)
             build.assert_not_called()
 
+    def test_vm_switches_only_missing_2305_telephony_signature_to_official_archive(self):
+        address = p.DOWNLOADS + "23.05.6/packages/x86_64/telephony"
+        failed = f" * opkg_download: Failed to download {address}/Packages.sig, wget returned 8.\n"
+        remote = mock.Mock(return_value=subprocess.CompletedProcess(
+            [], 1, b"Signature file download failed.\n", failed.encode()))
+        vm.update_vm_feeds(remote, "23.05.6", False)
+        self.assertEqual(remote.call_count, 3)
+        self.assertEqual(remote.call_args_list[0], mock.call("opkg update", timeout=300, check=False))
+        self.assertEqual(remote.call_args_list[-1], mock.call("opkg update", timeout=300))
+        edit = remote.call_args_list[1].args[0]
+        self.assertIn("src/gz openwrt_telephony " + address, edit)
+        self.assertIn("src/gz openwrt_telephony " + p.ARCHIVE_DOWNLOADS
+                      + "23.05.6/packages/x86_64/telephony", edit)
+        self.assertNotIn("check_signature", edit)
+
+    def test_vm_does_not_retry_invalid_signature_or_other_repository_errors(self):
+        address = p.DOWNLOADS + "23.05.6/packages/x86_64/"
+        failure = " * opkg_download: Failed to download %s/Packages.sig, wget returned 8.\n"
+        for msg in ("Signature check failed.\n" + failure % (address + "telephony"),
+                    failure % (address + "routing")):
+            with self.subTest(msg=msg):
+                remote = mock.Mock(return_value=subprocess.CompletedProcess([], 1, b"", msg.encode()))
+                with self.assertRaises(RuntimeError):
+                    vm.update_vm_feeds(remote, "23.05.6", False)
+                remote.assert_called_once_with("opkg update", timeout=300, check=False)
+
     def test_tagged_baseline_rejects_moved_tag_before_build(self):
         with mock.patch.object(vm.subprocess, "run") as run, \
                 mock.patch.object(vm.subprocess, "check_output", return_value="b" * 40):

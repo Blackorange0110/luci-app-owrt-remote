@@ -99,6 +99,34 @@ def upgrade_baseline(release, extension, destination):
     return f"published release {tag} ({name})", digest
 
 
+def update_vm_feeds(remote, release, apk):
+    if apk or release != "23.05.6":
+        remote("apk update" if apk else "opkg update", timeout=300)
+        return
+    first = remote("opkg update", timeout=300, check=False)
+    if first.returncode == 0:
+        return
+    details = (first.stdout + first.stderr).decode("utf-8", "replace")
+    address = package.DOWNLOADS + release + "/packages/x86_64/telephony"
+    failures = re.findall(r"^\s*\* opkg_download: Failed to download (\S+), wget returned \d+\.$",
+                          details, re.M)
+    if failures != [address + "/Packages.sig"] or "Signature check failed" in details:
+        raise RuntimeError("opkg update failed before testing installed packages:\n" + details)
+
+    # Move only the affected feed in this disposable VM. opkg still obtains
+    # and verifies its index and signature with OpenWrt's built-in keys.
+    old = "src/gz openwrt_telephony " + address
+    new = "src/gz openwrt_telephony " + package.ARCHIVE_DOWNLOADS + release + "/packages/x86_64/telephony"
+    print("Retrying the OpenWrt telephony feed on the official archive (signature checks enabled)", flush=True)
+    remote(
+        "set -e; cfg=/etc/opkg/distfeeds.conf; tmp=$(mktemp); "
+        "awk -v old=" + shlex.quote(old) + " -v new=" + shlex.quote(new)
+        + """ '$0 == old { print new; count++; next } { print } END { if (count != 1) exit 1 }' """
+        + '"$cfg" >"$tmp"; cat "$tmp" >"$cfg"; rm -f "$tmp"'
+    )
+    remote("opkg update", timeout=300)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", required=True)
@@ -180,7 +208,7 @@ def main():
             else:
                 raise RuntimeError("OpenWrt VM did not boot within the test deadline")
             remote("set -e; uci set network.lan.gateway=192.168.1.2; uci set network.lan.dns=192.168.1.3; uci commit network; /etc/init.d/network reload; sleep 2")
-            remote("apk update" if apk else "opkg update", timeout=300)
+            update_vm_feeds(remote, args.release, apk)
             origin = "http://192.168.1.2:" + str(server.server_port) + "/"
             remote("set -e; wget -qO /tmp/remote-package" + candidate.suffix + " " + shlex.quote(origin + candidate.name) +
                    "; wget -qO /tmp/remote-upgrade" + candidate.suffix + " " + shlex.quote(origin + "test-fixtures/" + fixture.name))
