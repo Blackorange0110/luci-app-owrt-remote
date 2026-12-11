@@ -5005,7 +5005,16 @@ def make_server_xray_config(rows, listen_host="0.0.0.0", listen_port=DEFAULT_VLE
             )
 
     if not listeners:
-        listener(listen_port)
+        # An empty Hub still keeps one restartable listener while awaiting its
+        # first card. Match the configured reverse transport: a Reality-only
+        # (sni-mux) Hub has no reverse-TLS certificate, so the previous TLS
+        # fallback raised «Нужен сертификат reverse TLS», never wrote the new
+        # config and left the deleted router's Reality inbound plus its LuCI/SSH
+        # tunnel inbounds on disk and in the running process.
+        if DEFAULT_REVERSE_TRANSPORT == 'reality':
+            listener(REALITY_LISTEN_PORT, 'reality')
+        else:
+            listener(listen_port)
     # Xray 26.3.27 accepts the tunnel alias but only reads the original
     # dokodemo address/port/network fields. Without them it forwards the
     # inbound listener's local port, so the router's Tachyon rule never matches
@@ -12777,6 +12786,9 @@ cards.addEventListener('click', async (ev) => {{
   if (!res.ok || !result.ok) {{
     showRouterMsg(result.error || 'Не удалось удалить роутер.', true);
     return;
+  }}
+  if (Array.isArray(result.warnings) && result.warnings.length) {{
+    showRouterMsg('Роутер удалён, но новую конфигурацию Xray применить не удалось: ' + result.warnings.join(' '), true);
   }}
   // Reusing this ID must not inherit this browser's drafts or remembered SSH
   // password after the server has erased the old instance.
