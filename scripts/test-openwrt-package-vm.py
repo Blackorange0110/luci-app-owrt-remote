@@ -240,7 +240,7 @@ def main():
                     remote('test "$(cat /usr/share/owrt-remote/panel-version)" = "201 7"')
                 remote(install + ' /tmp/remote-package' + candidate.suffix, timeout=300)
                 if tagged_baseline:
-                    remote('test "$(cat /usr/share/owrt-remote/panel-version)" = "201 8"')
+                    remote('test "$(cat /usr/share/owrt-remote/panel-version)" = "201 9"')
                 helper = 'usr/lib/owrt-remote/tachyon.sh'
                 digest = hashlib.sha256(package.payload()[helper][0]).hexdigest()
                 remote('set -e; sha256sum -c /tmp/remote-before.sha256; test "$(sha256sum /' + helper + ' | cut -d\" \" -f1)" = ' + digest)

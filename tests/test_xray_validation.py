@@ -71,6 +71,18 @@ printf 'Configuration OK.\n'
         self.assertEqual(self.target.read_bytes(), self.directory.joinpath("original.json").read_bytes())
         self.assert_no_candidate()
 
+    def test_local_luci_target_updates_only_admin_redirect_and_rule(self):
+        self.prepare(admin_host="127.0.0.1", admin_port="80")
+        result = self.run_shell("""
+effective_admin_port() { printf 8080; }
+render_client_config
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = {item["tag"]: item["settings"] for item in json.loads(self.target.read_text())["outbounds"]}
+        self.assertEqual(out["router-admin"]["redirect"], "127.0.0.1:8080")
+        self.assertEqual(out["router-admin"]["finalRules"], [{"action":"allow","network":"tcp","port":8080}])
+        self.assertEqual(out["router-ssh"]["redirect"], "127.0.0.1:22")
+
     def test_success_only_installs_exact_bytes_that_passed_xray(self):
         self.prepare(vps_port="08443", admin_port="00080", ssh_port="00022")
         result = self.run_shell("render_client_config")
