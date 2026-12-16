@@ -87,13 +87,29 @@ luci_instance() {
 
 start_luci_loopback() {
 	local pid
-	[ "$(uci_get admin_host 127.0.0.1):$(uci_get admin_port 80)" = 127.0.0.1:80 ] || return 0
-	case "$(uci -q get uhttpd.main.redirect_https)" in 1|on|yes|true) ;; *) return 0 ;; esac
-	# Refuse occupied ports, including wildcard and IPv6 listeners.
-	if awk '$2 ~ /:1F90$/ && $4 == "0A" { found=1 } END { exit !found }' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
-		logger -t owrt-remote 'Port 8080 in use; keeping configured admin target'
+	case "$(uci_get admin_host 127.0.0.1):$(uci_get admin_port 80)" in
+		127.0.0.1:80|localhost:80) ;;
+		*) return 0 ;;
+	esac
+	case "$(uci -q get uhttpd.main.redirect_https)" in 1|on|yes|true|enabled) ;; *) return 0 ;; esac
+	# Respect reservations even if the configured instance is currently down.
+	if uci -q show uhttpd | grep -E '\.listen_https?=' | grep -Eq "(=|[[:space:]:'])8080('|[[:space:]]|$)"; then
+		logger -t owrt-remote 'Port 8080 reserved by uhttpd; not starting a duplicate'
 		return 0
 	fi
+	local table
+	for table in /proc/net/tcp /proc/net/tcp6; do
+		[ -r "$table" ] || continue
+		if awk '$2 ~ /:1F90$/ && $4 == "0A" { found=1 } END { exit !found }' "$table"; then
+			# Re-register our own live instance on repeated procd start.
+			# Omitting it from the new service definition would stop it.
+			if /usr/sbin/owrt-remote luci-listener-ready >/dev/null 2>&1; then
+				break
+			fi
+			logger -t owrt-remote 'Port 8080 in use; keeping configured admin target'
+			return 0
+		fi
+	done
 	for pid in $(pidof uhttpd 2>/dev/null); do
 		[ "$(readlink /proc/$pid/exe)" = /usr/sbin/uhttpd ] || continue
 		if luci_instance <"/proc/$pid/cmdline"; then return 0; fi
