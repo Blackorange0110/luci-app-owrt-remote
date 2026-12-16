@@ -95,11 +95,21 @@ def release_tag():
     return 'v' + version + (('-r' + revision) if revision != '1' else '')
 
 
+def parse_published_package_tag(tag):
+    """Parse canonical tags and the existing immutable v201-8 package tag."""
+    if tag == 'v201-8':
+        return 201, 8
+    match = re.fullmatch(r'v([0-9]+)(?:-r([1-9][0-9]*))?', tag)
+    if not match:
+        return None
+    return int(match[1]), int(match[2] or 1)
+
+
 def release_asset(tag, filename):
     """Resolve the official prior package even if its SHA256SUMS was removed."""
     repository = 'https://github.com/Blackorange0110/luci-app-owrt-remote'
     api = 'https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/releases/tags/'
-    if not re.fullmatch(r'v[0-9]+(?:-r[0-9]+)?', tag) or not re.fullmatch(r'[A-Za-z0-9_.+-]+', filename):
+    if parse_published_package_tag(tag) is None or not re.fullmatch(r'[A-Za-z0-9_.+-]+', filename):
         raise ValueError('invalid previous release identifier')
     headers = {'User-Agent': 'OpenWrt-Remote-package-builder', 'Accept': 'application/vnd.github+json'}
     token = os.environ.get('GITHUB_TOKEN')
@@ -139,9 +149,9 @@ def previous_published_package(version, revision, series, extension):
         releases=json.loads(data)
         if not isinstance(releases,list):raise ValueError('invalid Release list')
         for release in releases:
-            match=re.fullmatch(r'v([0-9]+)(?:-r([1-9][0-9]*))?',release.get('tag_name',''))
-            if not match or release.get('draft') or release.get('prerelease'):continue
-            old_version,number=int(match[1]),int(match[2] or 1)
+            parsed = parse_published_package_tag(release.get('tag_name', ''))
+            if parsed is None or release.get('draft') or release.get('prerelease'):continue
+            old_version, number = parsed
             if (old_version,number)>=(int(version),int(revision)):continue
             name=f'{PACKAGE}_{old_version}-r{number}_openwrt-{series}_{"noarch" if extension==".apk" else "all"}{extension}'
             if any(asset.get('name')==name for asset in release.get('assets',[])):
