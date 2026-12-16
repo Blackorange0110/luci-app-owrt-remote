@@ -38,6 +38,45 @@ class PackageTests(unittest.TestCase):
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps(releases).encode())):
             self.assertEqual(p.previous_published_package('125','9','24.10','.ipk'),('v125-r3',filename))
 
+    def test_r9_uses_immutable_v201_8_assets_for_all_package_series(self):
+        for release, series, suffix in [
+            ('23.05.6', '23.05', 'all.ipk'),
+            ('24.10.8', '24.10', 'all.ipk'),
+            ('25.12.6', '25.12', 'noarch.apk'),
+        ]:
+            with self.subTest(release=release):
+                filename = f'{p.PACKAGE}_201-r8_openwrt-{series}_{suffix}'
+                url = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v201-8/' + filename
+                asset = {'name': filename, 'browser_download_url': url, 'digest': 'sha256:' + 'a' * 64, 'size': 83000}
+                releases = [
+                    {'tag_name': 'v201-r9', 'assets': [{'name': filename.replace('-r8_', '-r9_')}]},
+                    {'tag_name': 'v201-r7', 'assets': [{'name': filename.replace('-r8_', '-r7_')}]},
+                    {'tag_name': 'v201-8', 'assets': [asset]},
+                ]
+                replies = [io.BytesIO(json.dumps(x).encode()) for x in [releases, {'assets': [asset]}]]
+                extension = Path(filename).suffix
+                output = self.root / filename
+                with mock.patch.object(p, 'versions', return_value=('201', '9')), \
+                        mock.patch.object(p.urllib.request, 'urlopen', side_effect=replies) as request, \
+                        mock.patch.object(p, 'download') as download:
+                    self.assertEqual(vm.upgrade_baseline(release, extension, output), (f'published release v201-8 ({filename})', 'a' * 64))
+                self.assertTrue(request.call_args.args[0].full_url.endswith('/releases/tags/v201-8'))
+                download.assert_called_once_with(url, output, 'a' * 64)
+
+    def test_legacy_baseline_does_not_relax_tag_or_digest_validation(self):
+        filename = f'{p.PACKAGE}_201-r8_openwrt-25.12_noarch.apk'
+        for invalid in ('v201-08', 'v201-9', 'v201-r0', 'v201-8/../v201-r9'):
+            with self.subTest(invalid=invalid), mock.patch.object(p.urllib.request, 'urlopen') as request:
+                with self.assertRaisesRegex(ValueError, 'invalid previous release identifier'):
+                    p.release_asset(invalid, filename)
+                request.assert_not_called()
+        url = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v201-8/' + filename
+        asset = {'name': filename, 'browser_download_url': url, 'digest': 'sha256:bad', 'size': 83000}
+        with mock.patch.object(p.urllib.request, 'urlopen',
+                               return_value=io.BytesIO(json.dumps({'assets': [asset]}).encode())):
+            with self.assertRaisesRegex(ValueError, 'no official SHA256'):
+                p.release_asset('v201-8', filename)
+
     def test_missing_predecessor_cannot_silently_skip_upgrade_validation(self):
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(b'[]')):
             with self.assertRaisesRegex(ValueError,'No published predecessor'):
