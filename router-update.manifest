@@ -1,7 +1,7 @@
 OWRT_ROUTER_UPDATE 1
 version 201
 release 9
-8fa4c96a22bd50a2650fc3c30ea43f6ffabd37093aaa7a8e6467da06a592692e 0755 usr/sbin/owrt-remote
+d2e107eafb57ff32c81ef1fa5bc2d698f71f92c1575fb4261d57bd62b8877510 0755 usr/sbin/owrt-remote
 ed6f794eb93b40470f6d37fee8f62a4f8e67c1c5f74430ffa774619d8b54993d 0644 usr/lib/owrt-remote/wan.sh
 06496feb8e053359c97c9c51335bbdea6284bbfd543dbe7d47d0cd49756a1a79 0644 usr/lib/owrt-remote/control.sh
 9b44b3a5c1d39af78c07252acd6f96ad603020e0fa9d89348776e9ce9e80356a 0644 usr/lib/owrt-remote/apply-config.sh

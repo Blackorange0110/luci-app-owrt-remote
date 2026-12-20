@@ -1020,55 +1020,49 @@ heartbeat_json() {
   "ssh": $(json_string "$ssh_state"),
   "tachyon": $(tachyon_json),
   "podkop": $(
-    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/integrations/podkop.sh ]; then
-      . /usr/lib/owrt-remote/modules.sh
+    if [ -r /usr/lib/owrt-remote/integrations/podkop.sh ]; then
       . /usr/lib/owrt-remote/integrations/podkop.sh
-      if module_enabled podkop && podkop_installed; then podkop_status_json; else printf null; fi
+      if podkop_installed; then podkop_status_json; else printf null; fi
     else
       printf null
     fi
   ),
   "tailscale": $(
-    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/integrations/tailscale.sh ]; then
-      . /usr/lib/owrt-remote/modules.sh
+    if [ -r /usr/lib/owrt-remote/integrations/tailscale.sh ]; then
       . /usr/lib/owrt-remote/integrations/tailscale.sh
-      if module_enabled tailscale && tailscale_installed; then tailscale_status_json; else printf null; fi
+      if tailscale_installed; then tailscale_status_json; else printf null; fi
     else
       printf null
     fi
   ),
   "health": $(
-    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/health.sh ]; then
-      . /usr/lib/owrt-remote/modules.sh
+    if [ -r /usr/lib/owrt-remote/health.sh ]; then
       . /usr/lib/owrt-remote/health.sh
-      if module_enabled health; then health_json; else printf null; fi
+      health_json
     else
       printf null
     fi
   ),
   "guard": $(
-    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/guard.sh ]; then
-      . /usr/lib/owrt-remote/modules.sh
+    if [ -r /usr/lib/owrt-remote/guard.sh ]; then
       . /usr/lib/owrt-remote/guard.sh
-      if module_enabled guard; then guard_status_json; else printf null; fi
+      guard_status_json
     else
       printf null
     fi
   ),
   "macs": $(
-    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
-      . /usr/lib/owrt-remote/modules.sh
+    if [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
       . /usr/lib/owrt-remote/mesh_and_mac.sh
-      if module_enabled mac; then mac_runtime_json; else printf null; fi
+      mac_runtime_json
     else
       printf null
     fi
   ),
   "mesh": $(
-    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
-      . /usr/lib/owrt-remote/modules.sh
+    if [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
       . /usr/lib/owrt-remote/mesh_and_mac.sh
-      if module_enabled mesh; then mesh_status_json; else printf null; fi
+      mesh_status_json
     else
       printf null
     fi
