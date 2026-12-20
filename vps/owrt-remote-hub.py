@@ -24798,7 +24798,15 @@ exit 127
                     self.send_json(400, {"ok": False, "error": "SSH reverse tunnel port is not configured"})
                     return
                 st = json.loads(row["status_json"] or "{}") if row["status_json"] else {}
-                ssh_base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-p", str(ssh_port), "root@127.0.0.1"]
+                kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                key_file = Path(STATE_DIR) / "hub_router_ed25519"
+                ssh_base = [
+                    "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", f"UserKnownHostsFile={kh_file}",
+                    *(["-i", str(key_file)] if key_file.is_file() else []),
+                    "-p", str(ssh_port), "root@127.0.0.1",
+                ]
                 pf_proc = subprocess.run(ssh_base + ["owrt-remote backup-preflight"], capture_output=True, text=True, timeout=25)
                 if pf_proc.returncode != 0:
                     self.send_json(400, {"ok": False, "error": "SSH preflight failed: " + (pf_proc.stderr or pf_proc.stdout).strip()})
@@ -24878,7 +24886,15 @@ exit 127
                     actual_sha = hashlib.sha256(tmp_fw.read_bytes()).hexdigest().lower()
                     if expected_sha and actual_sha != expected_sha:
                         raise ValueError(f"SHA-256 не совпадает: expected={expected_sha}, actual={actual_sha}")
-                    ssh_base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-p", str(ssh_port), "root@127.0.0.1"]
+                    kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                    key_file = Path(STATE_DIR) / "hub_router_ed25519"
+                    ssh_base = [
+                        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                        "-o", "StrictHostKeyChecking=accept-new",
+                        "-o", f"UserKnownHostsFile={kh_file}",
+                        *(["-i", str(key_file)] if key_file.is_file() else []),
+                        "-p", str(ssh_port), "root@127.0.0.1",
+                    ]
                     with open(tmp_fw, "rb") as fw_in:
                         up_proc = subprocess.run(ssh_base + ["cat > /tmp/owrt-upgrade-firmware.bin"], stdin=fw_in, capture_output=True, timeout=180)
                     if up_proc.returncode != 0:
@@ -24921,7 +24937,15 @@ exit 127
                     self.send_json(404, {"ok": False, "error": "router not found"})
                     return
                 ssh_port = int(row["ssh_entry_port"] or 0)
-                ssh_base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-p", str(ssh_port), "root@127.0.0.1"]
+                kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                key_file = Path(STATE_DIR) / "hub_router_ed25519"
+                ssh_base = [
+                    "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", f"UserKnownHostsFile={kh_file}",
+                    *(["-i", str(key_file)] if key_file.is_file() else []),
+                    "-p", str(ssh_port), "root@127.0.0.1",
+                ]
                 cmd = f"[ -s /tmp/owrt-upgrade-firmware.bin ] && ( /etc/init.d/podkop stop 2>/dev/null || true; /etc/init.d/sing-box stop 2>/dev/null || true; nohup sh -c 'sleep 2; sysupgrade {keep_flag}/tmp/owrt-upgrade-firmware.bin' >/dev/null 2>&1 & )"
                 fl_proc = subprocess.run(ssh_base + [cmd], capture_output=True, text=True, timeout=20)
                 if fl_proc.returncode != 0:
