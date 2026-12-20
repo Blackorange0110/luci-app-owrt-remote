@@ -42,7 +42,7 @@ mesh_status_json() {
 	printf '{"stp_state":%s,"interfaces":[' "$stp"
 	if command -v iw >/dev/null 2>&1; then
 		for ifname in $(iw dev 2>/dev/null | awk '/Interface /{i=$2} /type mesh point/{print i}'); do
-			estab="$(iw dev "$ifname" station dump 2>/dev/null | grep -c 'ESTAB' || printf '0')"
+			estab="$(iw dev "$ifname" station dump 2>/dev/null | grep -c 'ESTAB' || true)"
 			case "$estab" in ''|*[!0-9]*) estab=0 ;; esac
 			printf '%s{"ifname":%s,"estab_peers":%s}' "$sep" "$(mm_json_escape "$ifname")" "$estab"
 			sep=","

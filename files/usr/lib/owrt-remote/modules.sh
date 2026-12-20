@@ -3,7 +3,7 @@
 # Optional integrations (Xray, Podkop, Tailscale, Reverse SSH, Safety Guard)
 # are never required for the Core package.
 
-OWRT_ALL_MODULES="core health backup guard tunnel_xray reverse_ssh tailscale podkop mesh"
+OWRT_ALL_MODULES="core health backup guard tunnel_xray reverse_ssh tailscale podkop mac mesh"
 
 module_configured_list() {
 	local list
@@ -32,7 +32,7 @@ module_enabled() {
 
 module_available() {
 	case "$1" in
-		core|health|backup|reverse_ssh) return 0 ;;
+		core|health|backup|reverse_ssh|mac) return 0 ;;
 		guard)
 			[ -r /usr/lib/owrt-remote/guard.sh ] || [ -x /usr/sbin/safety-guard ] || [ -x /etc/init.d/safety-guard ]
 			;;

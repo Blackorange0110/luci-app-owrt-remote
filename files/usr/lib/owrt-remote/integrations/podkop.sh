@@ -15,7 +15,7 @@ podkop_has_direct_bug() {
 	local cfg="/etc/sing-box/config.json"
 	[ -r "$cfg" ] || return 2
 	if command -v jq >/dev/null 2>&1; then
-		jq -e '.route.rules[] | select(.outbound=="direct-out" and (.rule_set == null))' "$cfg" >/dev/null 2>&1
+		jq -e 'any(.route.rules[]?; .outbound=="direct-out" and (.rule_set == null))' "$cfg" >/dev/null 2>&1
 		return $?
 	fi
 	return 2
