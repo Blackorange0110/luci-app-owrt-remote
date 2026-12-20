@@ -289,7 +289,11 @@ export HUB_CONFIRM=1
 __DOMAIN_ENV__
 __CAMO_ENV__
 __PASS_ENV__
-sh /tmp/owrt-repo-src/vps/install.sh install
+if [ -e /opt/owrt-remote/owrt-remote-hub.py ] || [ -e /var/lib/owrt-remote/hub.db ]; then
+    sh /tmp/owrt-repo-src/vps/install.sh update
+else
+    sh /tmp/owrt-repo-src/vps/install.sh install
+fi
 '@.Replace('__HUB_PORT__', "$HubPort").Replace('__TLS_MODE__', $TlsMode).Replace('__AUTO_HTTPS__', $autoHttps).Replace('__DOMAIN_ENV__', $domainEnv).Replace('__CAMO_ENV__', $camoEnv).Replace('__PASS_ENV__', $passEnv)
     Invoke-RemoteBash $SshHost $installVpsCmd
     Write-Host "[DONE] Установка / обновление VPS завершена." -ForegroundColor Green

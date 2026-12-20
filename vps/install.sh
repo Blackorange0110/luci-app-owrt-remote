@@ -1147,7 +1147,11 @@ print_result() {
 		external)  info "Панель: через ваш reverse-proxy -> http://127.0.0.1:${OWRT_REMOTE_PORT}" ;;
 		none)      info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/ (локальная проверка; доступ через SSH-туннель)" ;;
 	esac
-	info "Вход: $HUB_LOGIN / $HUB_PASSWORD"
+	if [ -n "${HUB_PASSWORD:-}" ]; then
+		info "Вход: $HUB_LOGIN / $HUB_PASSWORD"
+	else
+		info "Вход: $HUB_LOGIN (существующий пароль сохранён)"
+	fi
 	# Только измеренные факты: строки ниже заполняются проверками, а не
 	# предположениями, поэтому «не ответил» печатается лишь при реальном отказе.
 	case "${WEB_ENTRY_STATE:-}" in
@@ -1241,8 +1245,47 @@ do_configure() {
 	info "Конфигурация обновлена. Перезапусти: sudo systemctl restart owrt-remote owrt-remote-xray"
 }
 
+do_update() {
+	info "Обновляю $APP_NAME ($INSTALLER_VERSION) с сохранением настроек..."
+	load_env_file
+	apply_mode_defaults
+	if [ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ]; then
+		OWRT_REMOTE_REVERSE_TRANSPORT=reality
+		generate_reality_keys
+	fi
+	install_files
+	install_python_deps
+	install_xray_service
+	$SUDO systemctl daemon-reload
+	start_hub
+	check_hub || die "Hub обновлён, но сервис не поднялся. Лог выше."
+	if [ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ]; then
+		install_camouflage_site
+	fi
+	if [ "${OWRT_REMOTE_TLS_MODE}" = "managed" ] || [ "${OWRT_REMOTE_TLS_MODE}" = "sni-mux" ]; then
+		HTTPS_OK=1
+	fi
+	start_xray
+	check_web_entry
+	print_result
+}
+
 do_install() {
-	require_new_installation
+	if [ -e /opt/owrt-remote/owrt-remote-hub.py ] || [ -e "$STATE_DIR/hub.db" ]; then
+		if [ "${HUB_UPDATE:-0}" = "1" ]; then
+			do_update
+			return 0
+		fi
+		if [ "$HUB_CONFIRM" != "1" ] && (: </dev/tty) 2>/dev/null; then
+			load_env_file
+			configure_wizard
+			if [ "${reconfigure:-0}" = "0" ]; then
+				do_update
+				return 0
+			fi
+		fi
+		die "Hub уже установлен. Для обновления запустите: $0 update"
+	fi
 	[ -z "$HUB_PASSWORD" ] || [ "${#HUB_PASSWORD}" -ge 12 ] || die 'HUB_PASSWORD должен содержать минимум 12 символов; файлы Hub не изменены'
 	info "Ставлю $APP_NAME ($INSTALLER_VERSION)..."
 	load_env_file
@@ -1291,7 +1334,8 @@ do_install() {
 
 case "${1:-install}" in
 	install)   do_install ;;
+	update)    do_update ;;
 	configure) do_configure ;;
 	preflight) do_preflight ;;
-	*) echo "Usage: $0 install|configure|preflight" >&2; exit 2 ;;
+	*) echo "Usage: $0 install|update|configure|preflight" >&2; exit 2 ;;
 esac
