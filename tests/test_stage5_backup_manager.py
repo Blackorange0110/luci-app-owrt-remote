@@ -1,0 +1,92 @@
+"""Tests for Stage 5: Backup Manager (SHA-256 + tar readability + coverage)."""
+import io
+from pathlib import Path
+import sqlite3
+import sys
+import tarfile
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'vps'))
+import backup_manager as bm  # noqa: E402
+
+
+class Stage5BackupManagerTests(unittest.TestCase):
+    def _make_tar_gz(self, path):
+        with tarfile.open(path, 'w:gz') as tf:
+            data = b'config remote main\n'
+            info = tarfile.TarInfo('etc/config/owrtremote')
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+
+    def test_valid_backup_archive_passes_sha_and_tar_checks(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'ok.tar.gz'
+            self._make_tar_gz(p)
+            res = bm.verify_backup_archive(p)
+            self.assertEqual(res['status'], bm.STATUS_OK)
+            self.assertTrue(res['sha_ok'])
+            self.assertTrue(res['tar_ok'])
+            self.assertEqual(res['file_count'], 1)
+
+    def test_mesh3_truncated_archive_with_matching_sha_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'mesh3-truncated.tar.gz'
+            self._make_tar_gz(p)
+            raw = p.read_bytes()
+            p.write_bytes(raw[: max(10, len(raw) // 2)])
+            matching_sha = bm.compute_sha256(p)
+
+            res = bm.verify_backup_archive(p, expected_sha256=matching_sha)
+            self.assertTrue(res['sha_ok'])
+            self.assertFalse(res['tar_ok'])
+            self.assertEqual(res['status'], bm.STATUS_UNREADABLE)
+
+    def test_sha_mismatch_is_detected(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / 'badsha.tar.gz'
+            self._make_tar_gz(p)
+            res = bm.verify_backup_archive(p, expected_sha256='0' * 64)
+            self.assertFalse(res['sha_ok'])
+            self.assertEqual(res['status'], bm.STATUS_SHA_MISMATCH)
+
+    def test_coverage_reports_ok_unreadable_stale_and_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            conn = sqlite3.connect(':memory:')
+            conn.row_factory = sqlite3.Row
+
+            ok_p = Path(td) / 'ok.tar.gz'
+            self._make_tar_gz(ok_p)
+            bm.register_backup_artifact(conn, 'mesh-2', ok_p, created_at=10000)
+
+            stale_p = Path(td) / 'stale.tar.gz'
+            self._make_tar_gz(stale_p)
+            bm.register_backup_artifact(conn, 'alex-pusking', stale_p, created_at=100)
+
+            bad_p = Path(td) / 'bad.tar.gz'
+            self._make_tar_gz(bad_p)
+            bad_p.write_bytes(bad_p.read_bytes()[:12])
+            bm.register_backup_artifact(conn, 'mesh-3', bad_p, created_at=10000)
+
+            cov = {
+                item['router_id']: item['status']
+                for item in bm.get_backup_coverage(
+                    conn, ['mesh-2', 'alex-pusking', 'mesh-3', 'initech'], now_ts=10500, max_age_s=1000
+                )
+            }
+            self.assertEqual(cov['mesh-2'], bm.STATUS_OK)
+            self.assertEqual(cov['alex-pusking'], bm.STATUS_STALE)
+            self.assertEqual(cov['mesh-3'], bm.STATUS_UNREADABLE)
+            self.assertEqual(cov['initech'], bm.STATUS_MISSING)
+
+    def test_client_backup_sh_and_installers(self):
+        sh_text = (ROOT / 'files/usr/lib/owrt-remote/backup.sh').read_text(encoding='utf-8')
+        self.assertIn('sysupgrade -k -b', sh_text)
+        self.assertIn('tar -tzf', sh_text)
+        self.assertIn('backup.sh', (ROOT / 'install.sh').read_text(encoding='utf-8'))
+        self.assertIn('backup.sh', (ROOT / 'uninstall.sh').read_text(encoding='utf-8'))
+
+
+if __name__ == '__main__':
+    unittest.main()

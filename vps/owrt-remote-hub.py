@@ -23579,6 +23579,26 @@ exit 127
                     data = _hh.get_router_health_history(conn, rid)
                 self.send_json(200, {"ok": True, **data})
                 return
+        if path == "/api/backups/coverage":
+            import backup_manager as _bm
+            with self.app.conn() as conn:
+                profile = self.current_account_profile()
+                visible = [r["id"] for r in self.visible_routers(conn, profile)]
+                items = _bm.get_backup_coverage(conn, visible)
+            self.send_json(200, {"ok": True, "items": items})
+            return
+        if path.startswith("/api/router/") and path.endswith("/backups"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "router" and parts[3] == "backups":
+                rid = urllib.parse.unquote(parts[2])
+                if not self.router_access_allowed(rid, "A"):
+                    self.send_json(403, {"ok": False, "error": "not authorized"})
+                    return
+                import backup_manager as _bm
+                with self.app.conn() as conn:
+                    items = _bm.get_router_backups(conn, rid)
+                self.send_json(200, {"ok": True, "router_id": rid, "items": items})
+                return
         if path == "/api/backup/download":
             if not self.require_owner():
                 return

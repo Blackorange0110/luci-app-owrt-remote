@@ -1,0 +1,188 @@
+"""Backup Manager for OWRT Hub.
+
+Tracks backup coverage, freshness, SHA-256 integrity, and real tar.gz readability
+(catching truncated archives even when SHA-256 matches, e.g. the mesh-3 case).
+Never stores archive contents or secrets in SQLite.
+"""
+import hashlib
+from pathlib import Path
+import tarfile
+import time
+
+STATUS_OK = "OK"
+STATUS_UNREADABLE = "UNREADABLE"
+STATUS_SHA_MISMATCH = "SHA_MISMATCH"
+STATUS_STALE = "STALE"
+STATUS_MISSING = "MISSING"
+
+DEFAULT_FRESHNESS_MAX_AGE_S = 7 * 86400
+
+
+def init_backup_db(conn):
+    conn.execute(
+        """
+        create table if not exists backup_artifacts (
+            id integer primary key autoincrement,
+            router_id text not null,
+            kind text not null default 'config',
+            label text not null default '',
+            file_path text not null default '',
+            size_bytes integer not null default 0,
+            sha256 text not null default '',
+            created_at integer not null,
+            sha_ok integer not null default 0,
+            tar_ok integer not null default 0,
+            file_count integer not null default 0,
+            status text not null default 'UNKNOWN'
+        )
+        """
+    )
+    conn.execute(
+        "create index if not exists idx_backup_artifacts_router_time on backup_artifacts (router_id, created_at desc, id desc)"
+    )
+    conn.execute(
+        """
+        create table if not exists backup_checks (
+            id integer primary key autoincrement,
+            artifact_id integer not null,
+            checked_at integer not null,
+            check_kind text not null,
+            result text not null,
+            details text not null default ''
+        )
+        """
+    )
+
+
+def compute_sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def verify_backup_archive(file_path, expected_sha256=None):
+    """Verify both SHA-256 and full tar.gz stream readability."""
+    p = Path(file_path)
+    if not p.is_file():
+        return {
+            "exists": False,
+            "sha_ok": False,
+            "tar_ok": False,
+            "size_bytes": 0,
+            "sha256": "",
+            "file_count": 0,
+            "status": STATUS_MISSING,
+            "details": "file_not_found",
+        }
+
+    size_bytes = p.stat().st_size
+    actual_sha = compute_sha256(p)
+    sha_ok = True if not expected_sha256 else (actual_sha.lower() == str(expected_sha256).strip().lower())
+
+    tar_ok = False
+    file_count = 0
+    details = "ok"
+    try:
+        with tarfile.open(p, "r:gz") as tf:
+            members = tf.getmembers()
+            # Ensure the gzip stream is read through to EOF, not just header.
+            for m in members:
+                if m.isfile():
+                    f = tf.extractfile(m)
+                    if f is not None:
+                        while f.read(32768):
+                            pass
+            file_count = len(members)
+            tar_ok = file_count > 0
+            if not tar_ok:
+                details = "empty_archive"
+    except Exception as exc:
+        tar_ok = False
+        details = f"tar_error:{type(exc).__name__}"
+
+    if not sha_ok:
+        status = STATUS_SHA_MISMATCH
+        details = "sha256_mismatch"
+    elif not tar_ok:
+        status = STATUS_UNREADABLE
+    else:
+        status = STATUS_OK
+
+    return {
+        "exists": True,
+        "sha_ok": sha_ok,
+        "tar_ok": tar_ok,
+        "size_bytes": size_bytes,
+        "sha256": actual_sha,
+        "file_count": file_count,
+        "status": status,
+        "details": details,
+    }
+
+
+def register_backup_artifact(conn, router_id, file_path, *, kind="config", label="", expected_sha256=None, created_at=None):
+    init_backup_db(conn)
+    ts = int(created_at or time.time())
+    ver = verify_backup_archive(file_path, expected_sha256=expected_sha256)
+    cur = conn.execute(
+        """
+        insert into backup_artifacts (
+            router_id, kind, label, file_path, size_bytes, sha256,
+            created_at, sha_ok, tar_ok, file_count, status
+        ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            router_id,
+            kind,
+            label,
+            str(file_path),
+            ver["size_bytes"],
+            ver["sha256"],
+            ts,
+            1 if ver["sha_ok"] else 0,
+            1 if ver["tar_ok"] else 0,
+            ver["file_count"],
+            ver["status"],
+        ),
+    )
+    artifact_id = cur.lastrowid
+    conn.execute(
+        "insert into backup_checks (artifact_id, checked_at, check_kind, result, details) values (?, ?, ?, ?, ?)",
+        (artifact_id, ts, "sha256+tar_tz", ver["status"], ver["details"]),
+    )
+    return {"artifact_id": artifact_id, **ver}
+
+
+def get_router_backups(conn, router_id, limit=50):
+    init_backup_db(conn)
+    rows = conn.execute(
+        "select * from backup_artifacts where router_id = ? order by created_at desc, id desc limit ?",
+        (router_id, max(1, min(int(limit), 500))),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_backup_coverage(conn, router_ids, *, now_ts=None, max_age_s=DEFAULT_FRESHNESS_MAX_AGE_S):
+    init_backup_db(conn)
+    now = int(now_ts or time.time())
+    items = []
+    for rid in router_ids:
+        latest = conn.execute(
+            "select * from backup_artifacts where router_id = ? order by created_at desc, id desc limit 1",
+            (rid,),
+        ).fetchone()
+        if not latest:
+            items.append({"router_id": rid, "status": STATUS_MISSING, "latest": None, "age_s": None})
+            continue
+        row = dict(latest)
+        age_s = max(0, now - int(row["created_at"]))
+        status = row["status"]
+        if status == STATUS_OK and age_s > max_age_s:
+            status = STATUS_STALE
+        items.append({"router_id": rid, "status": status, "latest": row, "age_s": age_s})
+    return items

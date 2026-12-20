@@ -2342,6 +2342,17 @@ case "$cmd" in
 		. /usr/lib/owrt-remote/health.sh
 		overlay_clean_migration
 		;;
+	backup-preflight)
+		[ -r /usr/lib/owrt-remote/backup.sh ] || die "backup.sh missing"
+		. /usr/lib/owrt-remote/backup.sh
+		backup_preflight_json
+		printf '\n'
+		;;
+	backup-create)
+		[ -r /usr/lib/owrt-remote/backup.sh ] || die "backup.sh missing"
+		. /usr/lib/owrt-remote/backup.sh
+		backup_create_verified "${1:-/tmp/owrt-remote-backup.tar.gz}"
+		;;
 	heartbeat-diagnostics)
 		heartbeat_diagnostics
 		;;
