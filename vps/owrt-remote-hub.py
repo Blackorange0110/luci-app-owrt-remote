@@ -8492,6 +8492,7 @@ def hub_sidebar_html(username, is_owner):
         <a class="hubNavItem" href="/vps-terminal/" target="_blank" rel="noopener noreferrer" data-hub-owner{owner_hidden}>{icon('terminal')}<span>Терминал VPS</span></a>
         <a class="hubNavItem" href="/router-updates/" target="_blank" rel="noopener noreferrer" data-hub-owner{owner_hidden}>{icon('refresh')}<span>Обновить роутеры</span></a>
         <button class="hubNavItem" data-hub-action="vps-xray" data-hub-owner type="button"{owner_hidden}>{icon('shield')}<span>Xray на VPS</span></button>
+        <button class="hubNavItem" data-hub-action="channels" data-hub-owner type="button"{owner_hidden}>{icon('hub')}<span>Каналы управления</span></button>
       </div>
     </details>
     <details class="hubNavSection" id="hubSettingsSection">
@@ -9136,6 +9137,9 @@ function initHubSidebar() {
     else if (action === 'vps-xray') {
       openModal('Xray на VPS', '<p>Эти действия управляют Xray на сервере Hub. Управление Xray роутера находится в его карточке.</p><div class="hubXrayActions"><button class="btn" data-hub-xray="reload" type="button">Обновить Xray CFG</button><button class="btn" data-hub-xray="restart" type="button">Рестарт Xray VPS</button></div><p id="hubXrayResult" role="status"></p>', button, 'vps-xray');
     }
+    else if (action === 'channels') {
+      if (typeof window.openHubChannelsModal === 'function') window.openHubChannelsModal(button);
+    }
     else if (action === 'fleet-health') {
       if (typeof window.openHubFleetHealthModal === 'function') window.openHubFleetHealthModal(button, button.dataset.routerId || '');
     }
@@ -9174,6 +9178,24 @@ function initHubSidebar() {
           <button type="button" class="btn" id="fwStep2Btn">2. Залить на роутер и проверить (sysupgrade -T)</button>
           <span id="fwStep2Status" style="opacity:.85;"></span>
         </div>
+        <details style="margin-top:6px;padding:8px 10px;border-radius:6px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.16);">
+          <summary style="cursor:pointer;font-weight:600;">Кастомный SquashFS (ImageBuilder, опционально)</summary>
+          <div style="display:grid;gap:8px;margin-top:8px;">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;">
+              <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="fwIbTailscale"> Включить Tailscale</label>
+              <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="fwIbPodkop"> Включить Podkop</label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <label style="display:grid;gap:3px;"><span>Добавить пакеты (через пробел):</span><input id="fwIbInclude" type="text" placeholder="luci-app-owrt-remote htop" style="padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+              <label style="display:grid;gap:3px;"><span>Исключить пакеты (через пробел):</span><input id="fwIbExclude" type="text" placeholder="ppp ppp-mod-pppoe" style="padding:5px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <button type="button" class="btn btn-xs" id="fwIbGenBtn">Сгенерировать команду make image</button>
+              <span id="fwIbStatus" style="font-size:12px;opacity:.85;"></span>
+            </div>
+            <pre id="fwIbOutput" hidden style="white-space:pre-wrap;background:rgba(0,0,0,.3);padding:8px;border-radius:6px;margin:0;font-size:12px;"></pre>
+          </div>
+        </details>
       </div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:8px;border:1px solid rgba(239,68,68,.35);background:rgba(239,68,68,.06);">
         <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="fwKeepSettings" checked> Сохранить настройки при прошивке</label>
@@ -9276,6 +9298,40 @@ function initHubSidebar() {
       loadSuggest(v);
     });
     loadSuggest();
+
+    const ibGenBtn = document.getElementById('fwIbGenBtn');
+    const ibSt = document.getElementById('fwIbStatus');
+    const ibOut = document.getElementById('fwIbOutput');
+    ibGenBtn?.addEventListener('click', async () => {
+      ibGenBtn.disabled = true;
+      if (ibSt) ibSt.textContent = 'Генерация…';
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/imagebuilder', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            target_version: (document.getElementById('fwTargetVer')?.value || '').trim(),
+            include_tailscale: Boolean(document.getElementById('fwIbTailscale')?.checked),
+            include_podkop: Boolean(document.getElementById('fwIbPodkop')?.checked),
+            include_packages: (document.getElementById('fwIbInclude')?.value || '').trim(),
+            exclude_packages: (document.getElementById('fwIbExclude')?.value || '').trim()
+          })
+        }).then(x => x.json());
+        if (res.ok) {
+          if (ibOut) {
+            ibOut.hidden = false;
+            ibOut.textContent = `# Target: ${res.target} | Profile: ${res.profile}\n# ImageBuilder: ${res.imagebuilder_url}\n\n${res.command}`;
+          }
+          if (ibSt) ibSt.textContent = 'Готово';
+        } else {
+          if (ibSt) ibSt.textContent = 'Ошибка: ' + (res.error || 'сбой');
+        }
+      } catch (e) {
+        if (ibSt) ibSt.textContent = 'Ошибка: ' + (e.message || e);
+      } finally {
+        ibGenBtn.disabled = false;
+      }
+    });
 
     const s1Btn = document.getElementById('fwStep1Btn');
     const s1St = document.getElementById('fwStep1Status');
@@ -9405,6 +9461,91 @@ function initHubSidebar() {
         s3St.textContent = 'Ошибка: ' + (e.message || e);
         finishProgress(false, 'Сбой отправки sysupgrade: ' + (e.message || e), 100);
         s3Btn.disabled = false;
+      }
+    });
+  };
+  window.openHubChannelsModal = (triggerBtn) => {
+    const routers = window.ROUTERS || [];
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const opts = routers.map(r => `<option value="${esc(r.id)}">${esc(r.name || r.id)} (${esc(r.id)})</option>`).join('');
+    openModal('Каналы управления (Reverse SSH)', `<div style="display:grid;gap:10px;font-size:13px;max-height:74vh;overflow:auto;">
+      <p style="margin:0;opacity:.85;">Настройка дополнительных серверов Reverse SSH (UCI <code>owrtremote.&lt;секция&gt;=channel</code>) со строгой проверкой SSH host key.</p>
+      <label style="display:grid;gap:3px;"><span>Роутер:</span><select id="chRouterId" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.35);color:inherit;">${opts || '<option value="">Нет роутеров</option>'}</select></label>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <label style="display:grid;gap:3px;"><span>Имя секции UCI:</span><input id="chSection" type="text" value="backup1" placeholder="backup1" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        <label style="display:grid;gap:3px;"><span>Хост сервера:</span><input id="chHost" type="text" placeholder="vps2.example.com" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        <label style="display:grid;gap:3px;"><span>SSH-порт сервера:</span><input id="chPort" type="number" value="22" min="1" max="65535" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        <label style="display:grid;gap:3px;"><span>Пользователь SSH:</span><input id="chUser" type="text" value="root" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        <label style="display:grid;gap:3px;"><span>Удалённый порт (-R):</span><input id="chRemotePort" type="number" value="22022" min="1024" max="65535" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        <label style="display:grid;gap:3px;"><span>Локальный порт роутера:</span><input id="chLocalPort" type="number" value="22" min="1" max="65535" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+      </div>
+      <label style="display:grid;gap:3px;"><span>Файл ключа на роутере:</span><input id="chKeyFile" type="text" value="/etc/dropbear/base-reverse-ed25519" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+      <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="chStrictHostKey" checked> Строгая проверка SSH host key (<code>ssh-keyscan → /etc/owrt-remote/known_hosts</code>)</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn" id="chGenBtn">Сгенерировать UCI-команду</button>
+        <button type="button" class="btn primary" id="chApplyBtn">Применить на роутер по SSH</button>
+        <span id="chStatus" style="opacity:.88;"></span>
+      </div>
+      <pre id="chOutput" hidden style="white-space:pre-wrap;background:rgba(0,0,0,.3);padding:8px;border-radius:6px;margin:0;font-size:12px;"></pre>
+    </div>`, triggerBtn, 'channels');
+
+    const getVals = () => ({
+      routerId: (document.getElementById('chRouterId')?.value || '').trim(),
+      section: (document.getElementById('chSection')?.value || '').trim().replace(/[^a-zA-Z0-9_]/g, '') || 'backup1',
+      host: (document.getElementById('chHost')?.value || '').trim(),
+      port: Number(document.getElementById('chPort')?.value || 22),
+      user: (document.getElementById('chUser')?.value || 'root').trim(),
+      remote_port: Number(document.getElementById('chRemotePort')?.value || 22022),
+      local_port: Number(document.getElementById('chLocalPort')?.value || 22),
+      key_file: (document.getElementById('chKeyFile')?.value || '/etc/dropbear/base-reverse-ed25519').trim(),
+      strict_host_key: Boolean(document.getElementById('chStrictHostKey')?.checked)
+    });
+    const out = document.getElementById('chOutput');
+    const stEl = document.getElementById('chStatus');
+    const q = s => "'" + String(s).replace(/'/g, "'\\''") + "'";
+    document.getElementById('chGenBtn')?.addEventListener('click', () => {
+      const v = getVals();
+      if (!v.host) { if (stEl) stEl.textContent = 'Укажите хост сервера'; return; }
+      const lines = [
+        `uci set owrtremote.${v.section}=channel`,
+        `uci set owrtremote.${v.section}.enabled='1'`,
+        `uci set owrtremote.${v.section}.host=${q(v.host)}`,
+        `uci set owrtremote.${v.section}.port=${q(v.port)}`,
+        `uci set owrtremote.${v.section}.user=${q(v.user)}`,
+        `uci set owrtremote.${v.section}.remote_port=${q(v.remote_port)}`,
+        `uci set owrtremote.${v.section}.local_port=${q(v.local_port)}`,
+        `uci set owrtremote.${v.section}.key_file=${q(v.key_file)}`,
+        `uci set owrtremote.${v.section}.strict_host_key=${q(v.strict_host_key ? '1' : '0')}`,
+        `uci set owrtremote.${v.section}.known_hosts_file='/etc/owrt-remote/known_hosts'`,
+        `uci commit owrtremote`,
+        v.strict_host_key ? `mkdir -p /etc/owrt-remote && ssh-keyscan -p ${v.port} ${q(v.host)} >> /etc/owrt-remote/known_hosts` : '',
+        `/etc/init.d/owrt-remote reload`
+      ].filter(Boolean);
+      if (out) { out.hidden = false; out.textContent = lines.join('\n'); }
+      if (stEl) stEl.textContent = 'Команда сформирована';
+    });
+    document.getElementById('chApplyBtn')?.addEventListener('click', async () => {
+      const v = getVals();
+      if (!v.routerId) { if (stEl) stEl.textContent = 'Выберите роутер'; return; }
+      if (!v.host) { if (stEl) stEl.textContent = 'Укажите хост сервера'; return; }
+      const btn = document.getElementById('chApplyBtn');
+      if (btn) btn.disabled = true;
+      if (stEl) stEl.textContent = 'Применение по SSH…';
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(v.routerId) + '/channels/apply', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(v)
+        }).then(x => x.json());
+        if (res.ok) {
+          if (stEl) stEl.textContent = 'Канал применён на роутере';
+          if (out) { out.hidden = false; out.textContent = res.output || 'OK'; }
+        } else {
+          if (stEl) stEl.textContent = 'Ошибка: ' + (res.error || 'сбой');
+        }
+      } catch (e) {
+        if (stEl) stEl.textContent = 'Ошибка: ' + (e.message || e);
+      } finally {
+        if (btn) btn.disabled = false;
       }
     });
   };
@@ -25068,6 +25209,109 @@ exit 127
                     _um.mark_sysupgrade_dispatched(conn, job_id)
                     conn.commit()
                 self.send_json(200, {"ok": True, "job_id": job_id, "state": "AWAITING_POSTCHECK"})
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/channels/apply"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                payload = self.read_payload()
+                section = re.sub(r"[^a-zA-Z0-9_]", "", str(payload.get("section") or "").strip()) or "backup1"
+                host = str(payload.get("host") or "").strip()
+                user = str(payload.get("user") or "root").strip()
+                key_file = str(payload.get("key_file") or "/etc/dropbear/base-reverse-ed25519").strip()
+                port = int(payload.get("port") or 22)
+                remote_port = int(payload.get("remote_port") or 22022)
+                local_port = int(payload.get("local_port") or 22)
+                strict_hk = bool(payload.get("strict_host_key", True))
+                if not host or not re.fullmatch(r"[A-Za-z0-9._:-]+", host):
+                    raise ValueError("Некорректный хост сервера")
+                if not (1 <= port <= 65535 and 1024 <= remote_port <= 65535 and 1 <= local_port <= 65535):
+                    raise ValueError("Порты вне допустимого диапазона")
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                ssh_port = int(row["ssh_entry_port"] or 0)
+                if ssh_port <= 0:
+                    raise ValueError("У роутера не задан ssh_entry_port")
+                kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                hub_key = Path(STATE_DIR) / "hub_router_ed25519"
+                ssh_base = [
+                    "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", f"UserKnownHostsFile={kh_file}",
+                    *(["-i", str(hub_key)] if hub_key.is_file() else []),
+                    "-p", str(ssh_port), "root@127.0.0.1",
+                ]
+                cmds = [
+                    f"uci set owrtremote.{section}=channel",
+                    f"uci set owrtremote.{section}.enabled='1'",
+                    f"uci set owrtremote.{section}.host={shlex.quote(host)}",
+                    f"uci set owrtremote.{section}.port={shlex.quote(str(port))}",
+                    f"uci set owrtremote.{section}.user={shlex.quote(user)}",
+                    f"uci set owrtremote.{section}.remote_port={shlex.quote(str(remote_port))}",
+                    f"uci set owrtremote.{section}.local_port={shlex.quote(str(local_port))}",
+                    f"uci set owrtremote.{section}.key_file={shlex.quote(key_file)}",
+                    f"uci set owrtremote.{section}.strict_host_key={'1' if strict_hk else '0'}",
+                    f"uci set owrtremote.{section}.known_hosts_file='/etc/owrt-remote/known_hosts'",
+                    "uci commit owrtremote",
+                ]
+                if strict_hk:
+                    cmds.append(f"mkdir -p /etc/owrt-remote && (command -v ssh-keyscan >/dev/null 2>&1 && ssh-keyscan -p {port} {shlex.quote(host)} >> /etc/owrt-remote/known_hosts 2>/dev/null || true)")
+                cmds.append("(/etc/init.d/owrt-remote reload || /etc/init.d/owrt-remote restart) >/dev/null 2>&1 || true")
+                proc = subprocess.run(ssh_base + [" && ".join(cmds)], capture_output=True, text=True, timeout=30)
+                if proc.returncode != 0:
+                    raise ValueError((proc.stderr or proc.stdout or "SSH error").strip())
+                self.send_json(200, {"ok": True, "section": section, "output": (proc.stdout or "Применено и перезагружено").strip()})
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/firmware/imagebuilder"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                payload = self.read_payload()
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                st = json.loads(row["status_json"] or "{}") if row["status_json"] else {}
+                board = str(st.get("board") or "").strip()
+                board_targets = {
+                    "xiaomi,redmi-router-ax6s": "mediatek/mt7622",
+                    "xiaomi,ax3200": "mediatek/mt7622",
+                    "cudy,tr3000-256mb-v1": "mediatek/filogic",
+                    "cudy,tr3000-v1": "mediatek/filogic",
+                    "cudy,wr3000u-v1": "mediatek/filogic",
+                    "glinet,gl-mt3000": "mediatek/filogic",
+                    "glinet,gl-mt6000": "mediatek/filogic",
+                    "tplink,archer-c6-v3": "ramips/mt7621",
+                }
+                target = str(st.get("target") or board_targets.get(board) or "mediatek/filogic").strip()
+                profile = board.replace(",", "_") if board else "generic"
+                ver_src = str(payload.get("target_version") or st.get("release") or "25.12.6").strip()
+                m_ver = re.search(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+)?)", ver_src, re.I)
+                ver = m_ver.group(1) if m_ver else "25.12.6"
+                pkgs = ["luci", "luci-app-owrt-remote"]
+                if payload.get("include_tailscale"):
+                    pkgs.append("tailscale")
+                if payload.get("include_podkop"):
+                    pkgs.append("podkop")
+                for p in str(payload.get("include_packages") or "").split():
+                    if p and p not in pkgs and re.fullmatch(r"[A-Za-z0-9.+_-]+", p):
+                        pkgs.append(p)
+                excludes = [p for p in str(payload.get("exclude_packages") or "").split() if re.fullmatch(r"[A-Za-z0-9.+_-]+", p)]
+                pkgs = [p for p in pkgs if p not in excludes] + [f"-{p}" for p in excludes]
+                pkg_str = " ".join(pkgs)
+                ib_url = f"https://downloads.openwrt.org/releases/{ver}/targets/{target}/openwrt-imagebuilder-{ver}-{target.replace('/', '-')}.Linux-x86_64.tar.zst"
+                cmd = f"make image PROFILE={shlex.quote(profile)} PACKAGES={shlex.quote(pkg_str)}"
+                self.send_json(200, {"ok": True, "target": target, "profile": profile, "version": ver, "imagebuilder_url": ib_url, "command": cmd})
             except Exception as exc:
                 self.send_json(400, {"ok": False, "error": str(exc)})
             return
