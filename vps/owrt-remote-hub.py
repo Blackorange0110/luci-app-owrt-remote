@@ -24670,9 +24670,15 @@ exit 127
 def rewrite_location(value, prefix, port):
     if value.startswith("/"):
         return prefix + value
-    for base in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
-        if value.startswith(base + "/"):
-            return prefix + value[len(base):]
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme in ("http", "https") and parsed.hostname in ("127.0.0.1", "localhost"):
+        if parsed.port in (None, port, 80, 443):
+            path = parsed.path or "/"
+            if parsed.query:
+                path += "?" + parsed.query
+            if parsed.fragment:
+                path += "#" + parsed.fragment
+            return prefix + path
     return value
 
 

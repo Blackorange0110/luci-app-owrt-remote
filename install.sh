@@ -505,6 +505,14 @@ if [ -x "$(target_path etc/init.d/rpcd)" ]; then
 	fi
 fi
 
+if [ "${ROOT%/}" = "" ] && command -v uci >/dev/null 2>&1; then
+	if [ "$(uci -q get uhttpd.main.redirect_https 2>/dev/null || true)" = "1" ]; then
+		uci set uhttpd.main.redirect_https='0'
+		uci commit uhttpd
+		info "uhttpd: отключён redirect_https для работы обратного туннеля LuCI на 127.0.0.1:80"
+	fi
+fi
+
 if [ -x "$(target_path etc/init.d/uhttpd)" ]; then
 	if "$(target_path etc/init.d/uhttpd)" running >/dev/null 2>&1; then
 		run_step uhttpd-reload "$(target_path etc/init.d/uhttpd)" reload || die "uhttpd reload failed"
