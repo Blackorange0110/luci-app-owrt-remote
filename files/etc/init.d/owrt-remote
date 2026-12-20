@@ -65,10 +65,21 @@ start_service() {
 		return 0
 	fi
 
-	# A remote Xray stop must survive service reloads without stopping Heartbeat.
-	if [ ! -e /etc/owrt-remote/control/stopped ]; then
-		procd_open_instance xray
-		procd_set_param command /usr/sbin/owrt-remote run
+	# Start Hub Xray tunnel & heartbeat only if configured (optional in Standalone/Existing modes).
+	if [ -n "$(uci_get vps_host '')" ] || [ -n "$(uci_get hub_url '')" ]; then
+		# A remote Xray stop must survive service reloads without stopping Heartbeat.
+		if [ ! -e /etc/owrt-remote/control/stopped ] && [ -n "$(uci_get vps_host '')" ]; then
+			procd_open_instance xray
+			procd_set_param command /usr/sbin/owrt-remote run
+			procd_set_param env OWRT_REMOTE_SERVICE_LOG=1
+			procd_set_param respawn 3600 15 0
+			procd_set_param stdout 0
+			procd_set_param stderr 0
+			procd_close_instance
+		fi
+
+		procd_open_instance heartbeat
+		procd_set_param command /usr/sbin/owrt-remote heartbeat-loop
 		procd_set_param env OWRT_REMOTE_SERVICE_LOG=1
 		procd_set_param respawn 3600 15 0
 		procd_set_param stdout 0
@@ -76,13 +87,23 @@ start_service() {
 		procd_close_instance
 	fi
 
-	procd_open_instance heartbeat
-	procd_set_param command /usr/sbin/owrt-remote heartbeat-loop
-	procd_set_param env OWRT_REMOTE_SERVICE_LOG=1
-	procd_set_param respawn 3600 15 0
-	procd_set_param stdout 0
-	procd_set_param stderr 0
-	procd_close_instance
+	# Start user-defined Reverse SSH channels under procd supervision.
+	if [ -r /usr/lib/owrt-remote/channels.sh ] && command -v dbclient >/dev/null 2>&1; then
+		local sec ctype cenabled
+		for sec in $(uci -q show owrtremote 2>/dev/null | sed -n 's/^owrtremote\.\([^.=]*\)=channel$/\1/p'); do
+			ctype="$(uci -q get "owrtremote.$sec.type" 2>/dev/null || printf 'reverse_ssh')"
+			cenabled="$(uci -q get "owrtremote.$sec.enabled" 2>/dev/null || printf '1')"
+			if [ "$ctype" = "reverse_ssh" ] && [ "$cenabled" = "1" ]; then
+				procd_open_instance "rssh_$sec"
+				procd_set_param command /usr/sbin/owrt-remote channel-run "$sec"
+				procd_set_param env OWRT_REMOTE_SERVICE_LOG=1
+				procd_set_param respawn 3600 10 0
+				procd_set_param stdout 0
+				procd_set_param stderr 0
+				procd_close_instance
+			fi
+		done
+	fi
 }
 
 reload_service() {

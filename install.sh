@@ -456,6 +456,8 @@ install_file "usr/sbin/owrt-remote" 0755
 install_file "usr/lib/owrt-remote/wan.sh" 0644
 install_file "usr/lib/owrt-remote/modules.sh" 0644
 install_file "usr/lib/owrt-remote/channels.sh" 0644
+install_file "usr/lib/owrt-remote/integrations/podkop.sh" 0644
+install_file "usr/lib/owrt-remote/integrations/tailscale.sh" 0644
 install_file "usr/lib/owrt-remote/control.sh" 0644
 install_file "usr/lib/owrt-remote/apply-config.sh" 0644
 install_file "usr/lib/owrt-remote/migration.sh" 0644
@@ -475,6 +477,7 @@ run_step retire-journal env OWRT_REMOTE_RETIRE_ROOT="$ROOT" sh "$(target_path us
 install_file "etc/init.d/owrt-remote" 0755
 install_file "etc/init.d/owrt-remote-migration" 0755
 install_file "etc/hotplug.d/iface/99-owrt-remote" 0755
+install_file "lib/upgrade/keep.d/owrt-remote" 0644
 install_config
 install_file "www/cgi-bin/owrt-remote" 0755
 install_file "www/luci-static/resources/owrt_remote_effects.js" 0644

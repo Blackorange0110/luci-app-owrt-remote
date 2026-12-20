@@ -1,0 +1,10 @@
+/etc/config/owrtremote
+/etc/owrt-remote/
+/etc/xray/owrt-remote-client.json
+/overlay/owrt-remote/xray-cache/
+/root/.ssh/known_hosts
+/etc/dropbear/authorized_keys
+/etc/dropbear/base-reverse-ed25519
+/etc/dropbear/reverse-base-ed25519
+/etc/tailscale/
+/etc/config/tailscale

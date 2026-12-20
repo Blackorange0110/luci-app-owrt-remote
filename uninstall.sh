@@ -27,6 +27,9 @@ rmf usr/sbin/owrt-remote
 rmf usr/lib/owrt-remote/wan.sh
 rmf usr/lib/owrt-remote/modules.sh
 rmf usr/lib/owrt-remote/channels.sh
+rmf usr/lib/owrt-remote/integrations/podkop.sh
+rmf usr/lib/owrt-remote/integrations/tailscale.sh
+rmdir "$(target_path usr/lib/owrt-remote/integrations)" 2>/dev/null || true
 rmf usr/lib/owrt-remote/control.sh
 rmf usr/lib/owrt-remote/apply-config.sh
 rmf usr/lib/owrt-remote/migration.sh
@@ -41,6 +44,7 @@ rmf usr/lib/owrt-remote/logs.sh
 rmf etc/init.d/owrt-remote-logs
 rmf etc/init.d/owrt-remote-migration
 rmf etc/hotplug.d/iface/99-owrt-remote
+rmf lib/upgrade/keep.d/owrt-remote
 rm -rf "$(target_path tmp/owrt-remote-logs)"
 rm -rf "$(target_path tmp/owrt-remote-tachyon)"
 rm -rf "$(target_path tmp/owrt-xray)"

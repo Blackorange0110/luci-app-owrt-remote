@@ -52,6 +52,22 @@ channel_build_ssh_args() {
 	printf '%s\n' "${user}@${host}"
 }
 
+channel_run() {
+	local sec="$1" dbclient_bin arg_lines
+	[ -n "$sec" ] || return 1
+	dbclient_bin="$(command -v dbclient 2>/dev/null || printf '/usr/bin/dbclient')"
+	[ -x "$dbclient_bin" ] || return 1
+	arg_lines="$(channel_build_ssh_args "$sec")" || return $?
+	# shellcheck disable=SC2046
+	set --
+	local old_ifs="$IFS"
+	IFS='
+'
+	set -- $arg_lines
+	IFS="$old_ifs"
+	exec "$dbclient_bin" "$@"
+}
+
 channels_status_json() {
 	local sep="" sec ctype enabled host port prio kh_ok
 	printf '['

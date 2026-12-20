@@ -940,6 +940,24 @@ heartbeat_json() {
   "xray_control_result": $(xray_control_result_json || printf null),
   "ssh": $(json_string "$ssh_state"),
   "tachyon": $(tachyon_json),
+  "podkop": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/integrations/podkop.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/integrations/podkop.sh
+      if module_enabled podkop && podkop_installed; then podkop_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "tailscale": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/integrations/tailscale.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/integrations/tailscale.sh
+      if module_enabled tailscale && tailscale_installed; then tailscale_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
   "event": $(json_string "$event"),
   "service": $(json_string "$service_state")
 }
@@ -2274,6 +2292,28 @@ case "$cmd" in
 		[ -r /usr/lib/owrt-remote/channels.sh ] || die "channels.sh missing"
 		. /usr/lib/owrt-remote/channels.sh
 		channels_status_json
+		printf '\n'
+		;;
+	channel-run)
+		[ -r /usr/lib/owrt-remote/channels.sh ] || die "channels.sh missing"
+		. /usr/lib/owrt-remote/channels.sh
+		channel_run "${1:-}"
+		;;
+	podkop-status)
+		[ -r /usr/lib/owrt-remote/integrations/podkop.sh ] || die "podkop.sh missing"
+		. /usr/lib/owrt-remote/integrations/podkop.sh
+		podkop_status_json
+		printf '\n'
+		;;
+	podkop-heal)
+		[ -r /usr/lib/owrt-remote/integrations/podkop.sh ] || die "podkop.sh missing"
+		. /usr/lib/owrt-remote/integrations/podkop.sh
+		podkop_heal
+		;;
+	tailscale-status)
+		[ -r /usr/lib/owrt-remote/integrations/tailscale.sh ] || die "tailscale.sh missing"
+		. /usr/lib/owrt-remote/integrations/tailscale.sh
+		tailscale_status_json
 		printf '\n'
 		;;
 	heartbeat-diagnostics)
