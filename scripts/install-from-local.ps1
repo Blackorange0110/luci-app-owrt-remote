@@ -34,9 +34,16 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 
 function Invoke-RemoteBash([string]$TargetHost, [string]$ScriptText) {
-    $lf = $ScriptText -replace "`r`n", "`n"
-    $lf | & ssh.exe $TargetHost 'sh -s'
-    if ($LASTEXITCODE -ne 0) { throw "Удалённая команда на $TargetHost завершилась с кодом $LASTEXITCODE" }
+    $lf = ($ScriptText -replace "`r`n", "`n").TrimEnd("`n") + "`n"
+    $psi = [System.Diagnostics.ProcessStartInfo]::new('ssh.exe', "$TargetHost `"sh -s`"")
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($lf)
+    $proc.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+    $proc.StandardInput.Close()
+    $proc.WaitForExit()
+    if ($proc.ExitCode -ne 0) { throw "Удалённая команда на $TargetHost завершилась с кодом $($proc.ExitCode)" }
 }
 
 if ($Target -eq 'vps') {
@@ -81,10 +88,13 @@ tar -xzf /tmp/owrt-vps-local.tar.gz -C /tmp/owrt-repo-src
 rm -f /tmp/owrt-vps-local.tar.gz
 find /tmp/owrt-repo-src -type f \( -name '*.sh' -o -name '*.py' \) -exec sed -i 's/\r$//' {} +
 
+pkill -f '/tmp/owrt-repo-src' 2>/dev/null || true
 python3 - <<'PY' &
 import functools, http.server, socketserver
+class ReuseTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='/tmp/owrt-repo-src')
-with socketserver.TCPServer(('127.0.0.1', 18999), handler) as httpd:
+with ReuseTCPServer(('127.0.0.1', 18999), handler) as httpd:
     httpd.serve_forever()
 PY
 SRV_PID=\$!
