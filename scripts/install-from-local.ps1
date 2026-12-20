@@ -58,6 +58,8 @@ systemctl disable owrt-remote 2>/dev/null || true
 rm -rf /opt/owrt-remote /var/lib/owrt-remote /etc/owrt-remote
 rm -f /etc/systemd/system/owrt-remote.service
 rm -rf /etc/systemd/system/owrt-remote.service.d
+rm -f /etc/nginx/sites-enabled/owrt-remote* /etc/nginx/sites-available/owrt-remote* /etc/nginx/conf.d/owrt-remote*
+[ -f /etc/nginx/nginx.conf ] && sed -i 's/ if=\$owrt_remote_access_log//g' /etc/nginx/nginx.conf || true
 systemctl daemon-reload
 '@
         Invoke-RemoteBash $SshHost $cleanScript
