@@ -25059,7 +25059,7 @@ exit 127
                     *(["-i", str(key_file)] if key_file.is_file() else []),
                     "-p", str(ssh_port), "root@127.0.0.1",
                 ]
-                cmd = f"[ -s /tmp/owrt-upgrade-firmware.bin ] && ( /etc/init.d/podkop stop 2>/dev/null || true; /etc/init.d/sing-box stop 2>/dev/null || true; nohup sh -c 'sleep 2; sysupgrade {keep_flag}/tmp/owrt-upgrade-firmware.bin' >/dev/null 2>&1 & )"
+                cmd = f"[ -s /tmp/owrt-upgrade-firmware.bin ] && ( /etc/init.d/podkop stop 2>/dev/null || true; /etc/init.d/sing-box stop 2>/dev/null || true; start-stop-daemon -S -b -x /bin/sh -- -c 'sleep 2; exec /sbin/sysupgrade {keep_flag}/tmp/owrt-upgrade-firmware.bin >/tmp/owrt-sysupgrade.log 2>&1' )"
                 fl_proc = subprocess.run(ssh_base + [cmd], capture_output=True, text=True, timeout=20)
                 if fl_proc.returncode != 0:
                     raise ValueError("Не удалось запустить sysupgrade: " + (fl_proc.stderr or fl_proc.stdout).strip())
