@@ -23579,6 +23579,14 @@ exit 127
                     data = _hh.get_router_health_history(conn, rid)
                 self.send_json(200, {"ok": True, **data})
                 return
+        if path == "/api/upgrade/jobs":
+            import upgrade_manager as _um
+            with self.app.conn() as conn:
+                profile = self.current_account_profile()
+                visible = {r["id"] for r in self.visible_routers(conn, profile)}
+                items = [j for j in _um.list_upgrade_jobs(conn) if j.get("router_id") in visible]
+            self.send_json(200, {"ok": True, "items": items})
+            return
         if path == "/api/backups/coverage":
             import backup_manager as _bm
             with self.app.conn() as conn:

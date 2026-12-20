@@ -458,6 +458,7 @@ install_file "usr/lib/owrt-remote/modules.sh" 0644
 install_file "usr/lib/owrt-remote/channels.sh" 0644
 install_file "usr/lib/owrt-remote/health.sh" 0644
 install_file "usr/lib/owrt-remote/backup.sh" 0644
+install_file "usr/lib/owrt-remote/guard.sh" 0644
 install_file "usr/lib/owrt-remote/integrations/podkop.sh" 0644
 install_file "usr/lib/owrt-remote/integrations/tailscale.sh" 0644
 install_file "usr/lib/owrt-remote/control.sh" 0644

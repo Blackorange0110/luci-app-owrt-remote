@@ -60,6 +60,11 @@ start_service() {
 		/etc/init.d/owrt-remote-migration disable >/dev/null 2>&1 || true
 	fi
 
+	if [ -r /usr/lib/owrt-remote/guard.sh ]; then
+		. /usr/lib/owrt-remote/guard.sh
+		guard_boot_recover >/dev/null 2>&1 || true
+	fi
+
 	if ! config_enabled; then
 		echo "owrt-remote disabled in /etc/config/owrtremote"
 		return 0

@@ -967,6 +967,15 @@ heartbeat_json() {
       printf null
     fi
   ),
+  "guard": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/guard.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/guard.sh
+      if module_enabled guard; then guard_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
   "event": $(json_string "$event"),
   "service": $(json_string "$service_state")
 }
@@ -2352,6 +2361,32 @@ case "$cmd" in
 		[ -r /usr/lib/owrt-remote/backup.sh ] || die "backup.sh missing"
 		. /usr/lib/owrt-remote/backup.sh
 		backup_create_verified "${1:-/tmp/owrt-remote-backup.tar.gz}"
+		;;
+	guard-status)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_status_json
+		printf '\n'
+		;;
+	guard-arm)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_arm "$@"
+		;;
+	guard-confirm)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_confirm "${1:-}"
+		;;
+	guard-rollback)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_rollback "${1:-manual}"
+		;;
+	guard-reset-breaker)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_reset_breaker
 		;;
 	heartbeat-diagnostics)
 		heartbeat_diagnostics
