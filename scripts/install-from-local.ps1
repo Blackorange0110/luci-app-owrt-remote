@@ -1,0 +1,142 @@
+﻿<#
+.SYNOPSIS
+    Скрипт установки OWRT Hub с нуля из локального репозитория на тестовый VPS и OpenWrt-роутеры.
+.EXAMPLE
+    # 1) Полная переустановка тестового VPS (mos) с нуля (с предварительной очисткой):
+    .\scripts\install-from-local.ps1 -Target vps -SshHost mos -ResetTestVps -Domain mos-hub.blackorange.uk -TlsMode external
+
+    # 2) Полная установка на роутер с нуля (с предварительным uninstall PURGE=1):
+    .\scripts\install-from-local.ps1 -Target router -SshHost root@100.64.0.36 -ResetRouter
+#>
+param(
+    [Parameter(Mandatory = $true)]
+    [ValidateSet('vps', 'router')]
+    [string]$Target,
+
+    [Parameter(Mandatory = $true)]
+    [string]$SshHost,
+
+    [switch]$ResetTestVps,
+    [switch]$ResetRouter,
+
+    # Параметры VPS
+    [string]$Domain = '',
+    [ValidateSet('external', 'managed', 'sni-mux', 'port8444', 'http')]
+    [string]$TlsMode = 'external',
+    [string]$HubPassword = '',
+    [int]$HubPort = 8088,
+
+    # Параметры роутера
+    [switch]$InstallWol
+)
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+function Invoke-RemoteBash([string]$TargetHost, [string]$ScriptText) {
+    $lf = $ScriptText -replace "`r`n", "`n"
+    $lf | & ssh.exe $TargetHost 'sh -s'
+    if ($LASTEXITCODE -ne 0) { throw "Удалённая команда на $TargetHost завершилась с кодом $LASTEXITCODE" }
+}
+
+if ($Target -eq 'vps') {
+    Write-Host "=== Установка OWRT Hub (VPS) с нуля на $SshHost ===" -ForegroundColor Cyan
+
+    if ($ResetTestVps) {
+        Write-Host "[1/3] Очистка старой установки OWRT Hub на тестовом VPS..." -ForegroundColor Yellow
+        $cleanScript = @'
+set -u
+systemctl stop owrt-remote 2>/dev/null || true
+systemctl disable owrt-remote 2>/dev/null || true
+rm -rf /opt/owrt-remote /var/lib/owrt-remote /etc/owrt-remote
+rm -f /etc/systemd/system/owrt-remote.service
+rm -rf /etc/systemd/system/owrt-remote.service.d
+systemctl daemon-reload
+'@
+        Invoke-RemoteBash $SshHost $cleanScript
+    }
+
+    Write-Host "[2/3] Загрузка локального дерева vps/ на $SshHost..." -ForegroundColor Cyan
+    $tmpArchive = Join-Path $env:TEMP "owrt-vps-local-$PID.tar.gz"
+    try {
+        Push-Location $repoRoot
+        & tar.exe -czf $tmpArchive vps
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать архив vps/' }
+        Pop-Location
+        & scp.exe -O $tmpArchive "${SshHost}:/tmp/owrt-vps-local.tar.gz"
+        if ($LASTEXITCODE -ne 0) { throw 'SCP архива на VPS не удался' }
+    } finally {
+        Remove-Item -LiteralPath $tmpArchive -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host "[3/3] Запуск локального HTTP-источника и vps/install.sh..." -ForegroundColor Cyan
+    $autoHttps = if ($TlsMode -eq 'http') { '0' } else { '1' }
+    $domainEnv = if ($Domain) { "export OWRT_REMOTE_DOMAIN='$Domain'" } else { '' }
+    $passEnv = if ($HubPassword) { "export HUB_PASSWORD='$HubPassword'" } else { '' }
+    $installVpsCmd = @"
+set -eu
+rm -rf /tmp/owrt-repo-src
+mkdir -p /tmp/owrt-repo-src
+tar -xzf /tmp/owrt-vps-local.tar.gz -C /tmp/owrt-repo-src
+rm -f /tmp/owrt-vps-local.tar.gz
+
+python3 - <<'PY' &
+import functools, http.server, socketserver
+handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='/tmp/owrt-repo-src')
+with socketserver.TCPServer(('127.0.0.1', 18999), handler) as httpd:
+    httpd.serve_forever()
+PY
+SRV_PID=\$!
+trap 'kill \$SRV_PID 2>/dev/null || true; rm -rf /tmp/owrt-repo-src' EXIT
+sleep 1
+
+export RAW_URL='http://127.0.0.1:18999'
+export OWRT_REMOTE_PORT='$HubPort'
+export OWRT_REMOTE_TLS_MODE='$TlsMode'
+export AUTO_HTTPS='$autoHttps'
+export HUB_CONFIRM=1
+$domainEnv
+$passEnv
+sh /tmp/owrt-repo-src/vps/install.sh install
+"@
+    Invoke-RemoteBash $SshHost $installVpsCmd
+    Write-Host "[DONE] Установка VPS завершена." -ForegroundColor Green
+}
+
+if ($Target -eq 'router') {
+    Write-Host "=== Установка клиента OWRT Hub с нуля на $SshHost ===" -ForegroundColor Cyan
+
+    if ($ResetRouter) {
+        Write-Host "[1/3] Очистка старой установки на роутере (PURGE=1)..." -ForegroundColor Yellow
+        & scp.exe -O (Join-Path $repoRoot 'uninstall.sh') "${SshHost}:/tmp/owrt-uninstall.sh"
+        Invoke-RemoteBash $SshHost "sed -i 's/\r$//' /tmp/owrt-uninstall.sh && PURGE=1 sh /tmp/owrt-uninstall.sh && rm -f /tmp/owrt-uninstall.sh"
+    }
+
+    Write-Host "[2/3] Загрузка локальных файлов клиента на $SshHost..." -ForegroundColor Cyan
+    $tmpArchive = Join-Path $env:TEMP "owrt-router-local-$PID.tar.gz"
+    try {
+        Push-Location $repoRoot
+        & tar.exe -czf $tmpArchive install.sh uninstall.sh files
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать архив клиента' }
+        Pop-Location
+        & scp.exe -O $tmpArchive "${SshHost}:/tmp/owrt-router-local.tar.gz"
+        if ($LASTEXITCODE -ne 0) { throw 'SCP архива на роутер не удался' }
+    } finally {
+        Remove-Item -LiteralPath $tmpArchive -Force -ErrorAction SilentlyContinue
+    }
+
+    Write-Host "[3/3] Запуск install.sh на роутере..." -ForegroundColor Cyan
+    $wolVal = if ($InstallWol) { '1' } else { '0' }
+    $installRouterCmd = @"
+set -eu
+rm -rf /tmp/owrt-router-src
+mkdir -p /tmp/owrt-router-src
+tar -xzf /tmp/owrt-router-local.tar.gz -C /tmp/owrt-router-src
+rm -f /tmp/owrt-router-local.tar.gz
+find /tmp/owrt-router-src -type f -exec sed -i 's/\r$//' {} +
+OWRT_INSTALL_WOL='$wolVal' sh /tmp/owrt-router-src/install.sh
+rm -rf /tmp/owrt-router-src
+"@
+    Invoke-RemoteBash $SshHost $installRouterCmd
+    Write-Host "[DONE] Установка на роутер завершена." -ForegroundColor Green
+}

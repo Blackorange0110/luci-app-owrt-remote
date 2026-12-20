@@ -97,6 +97,7 @@ cat >"$install_list" <<'MANIFEST'
 files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
 files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
 files/etc/hotplug.d/iface/99-owrt-remote|/etc/hotplug.d/iface/99-owrt-remote|755
+files/lib/upgrade/keep.d/owrt-remote|/lib/upgrade/keep.d/owrt-remote|644
 files/etc/owrt-remote/panel-update-public-key.pem|/etc/owrt-remote/panel-update-public-key.pem|644
 files/etc/owrt-remote/xray-trusted-catalog|/etc/owrt-remote/xray-trusted-catalog|644
 files/etc/owrt-remote/xray-trusted-catalog.sig|/etc/owrt-remote/xray-trusted-catalog.sig|644
@@ -108,6 +109,14 @@ files/usr/lib/owrt-remote/migration.sh|/usr/lib/owrt-remote/migration.sh|644
 files/usr/lib/owrt-remote/tachyon.sh|/usr/lib/owrt-remote/tachyon.sh|755
 files/usr/lib/owrt-remote/upgrade.sh|/usr/lib/owrt-remote/upgrade.sh|644
 files/usr/lib/owrt-remote/wan.sh|/usr/lib/owrt-remote/wan.sh|755
+files/usr/lib/owrt-remote/modules.sh|/usr/lib/owrt-remote/modules.sh|644
+files/usr/lib/owrt-remote/channels.sh|/usr/lib/owrt-remote/channels.sh|644
+files/usr/lib/owrt-remote/health.sh|/usr/lib/owrt-remote/health.sh|644
+files/usr/lib/owrt-remote/backup.sh|/usr/lib/owrt-remote/backup.sh|644
+files/usr/lib/owrt-remote/guard.sh|/usr/lib/owrt-remote/guard.sh|644
+files/usr/lib/owrt-remote/mesh_and_mac.sh|/usr/lib/owrt-remote/mesh_and_mac.sh|644
+files/usr/lib/owrt-remote/integrations/podkop.sh|/usr/lib/owrt-remote/integrations/podkop.sh|644
+files/usr/lib/owrt-remote/integrations/tailscale.sh|/usr/lib/owrt-remote/integrations/tailscale.sh|644
 files/usr/lib/owrt-remote/verify-xray.sh|/usr/lib/owrt-remote/verify-xray.sh|755
 files/usr/lib/owrt-remote/panel-download.sh|/usr/lib/owrt-remote/panel-download.sh|755
 files/usr/lib/owrt-remote/panel-update.sh|/usr/lib/owrt-remote/panel-update.sh|755
