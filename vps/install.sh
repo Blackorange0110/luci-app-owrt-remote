@@ -359,39 +359,64 @@ configure_wizard() {
 		info "Терминал недоступен. Использую заданные параметры и стандартные значения."
 		OWRT_REMOTE_DOMAIN="${OWRT_REMOTE_DOMAIN:-$(detect_public_vps_host)}"
 	else
-		info "Как открыть панель Hub?"
-		info "  1. Настроить HTTPS на этом VPS (рекомендуется для первой установки)."
-		info "  2. Использовать HTTPS и Reality на порту 443. Нужны два домена."
-		info "  3. Использовать уже настроенный обратный прокси, например Caddy или Nginx Proxy Manager."
-		info "  4. Открыть панель по HTTP для локальной проверки."
-		default_mode=1
-		case "${OWRT_REMOTE_TLS_MODE:-managed}" in
-			sni-mux) default_mode=2 ;;
-			external) default_mode=3 ;;
-			none) default_mode=4 ;;
-		esac
-		case "$(prompt 'Выберите режим, Enter принимает значение в скобках' "$default_mode")" in
-			1|managed) OWRT_REMOTE_TLS_MODE=managed ;;
-			2|sni-mux) OWRT_REMOTE_TLS_MODE=sni-mux ;;
-			3|external) OWRT_REMOTE_TLS_MODE=external ;;
-			4|none) OWRT_REMOTE_TLS_MODE=none ;;
-			*) die "Выберите режим от 1 до 4 и запустите установщик снова. Файлы Hub ещё не изменены." ;;
-		esac
-		case "$OWRT_REMOTE_TLS_MODE" in
-			managed|sni-mux)
-				info "Откройте в firewall провайдера TCP 80 для выдачи сертификата и TCP 443 для панели."
-				info "Если используете домен, заранее направьте его DNS-записи на этот VPS."
-				;;
-		esac
-		address_default="${OWRT_REMOTE_DOMAIN:-$(detect_public_vps_host)}"
-		[ "$OWRT_REMOTE_TLS_MODE" != "sni-mux" ] || address_default="${OWRT_REMOTE_DOMAIN:-}"
-		OWRT_REMOTE_DOMAIN="$(prompt 'Адрес панели без https:// и без пути' "$address_default")"
-		case "$OWRT_REMOTE_TLS_MODE" in
-			sni-mux)
-				info "Укажите второй домен. Он тоже должен вести на этот VPS."
-				OWRT_REMOTE_CAMO_DOMAIN="$(prompt 'Отдельный домен для Reality' "${OWRT_REMOTE_CAMO_DOMAIN:-}")"
-				;;
-		esac
+		reconfigure=1
+		if [ -r "$HUB_ENV" ] && [ -n "${OWRT_REMOTE_DOMAIN:-}" ]; then
+			info ""
+			info "Обнаружена существующая установка OWRT Hub ($HUB_ENV):"
+			info "  Режим:  ${OWRT_REMOTE_TLS_MODE:-managed}"
+			info "  Панель: ${OWRT_REMOTE_DOMAIN}"
+			[ -z "${OWRT_REMOTE_CAMO_DOMAIN:-}" ] || info "  Заглушка (Reality SNI): ${OWRT_REMOTE_CAMO_DOMAIN}"
+			info ""
+			info "Выберите действие:"
+			info "  1. Обновить OWRT Hub с сохранением текущих настроек (рекомендуется)"
+			info "  2. Перенастроить режим работы и домены"
+			case "$(prompt 'Ваш выбор (1 или 2)' '1')" in
+				1) reconfigure=0 ;;
+				2) reconfigure=1 ;;
+				*) die "Выберите 1 или 2 и запустите установщик снова." ;;
+			esac
+		fi
+		if [ "$reconfigure" = "1" ]; then
+			info ""
+			info "Выберите вариант установки OWRT Hub:"
+			info "  1. Всё на 443 порту — Stealth (self-steal & self-sni, рекомендуется)"
+			info "     Наружу открыт только 443 (и 80 для ACME); Xray скрыт за Reality и живым сайтом. Нужны 2 домена."
+			info "  2. Стандартный HTTPS (managed)"
+			info "     Панель на 443, туннель Xray на отдельном порту 8445. Подходит для 1 домена или IP."
+			info "  3. За внешним reverse-proxy (external)"
+			info "     Панель за уже работающим Caddy / Nginx Proxy Manager / Traefik."
+			info "  4. Локальная проверка по HTTP (none)"
+			info "     Только 127.0.0.1:8088 для доступа через SSH-туннель (без открытия портов)."
+			default_mode=1
+			case "${OWRT_REMOTE_TLS_MODE:-sni-mux}" in
+				sni-mux) default_mode=1 ;;
+				managed) default_mode=2 ;;
+				external) default_mode=3 ;;
+				none) default_mode=4 ;;
+			esac
+			case "$(prompt 'Выберите вариант (1-4), Enter принимает значение в скобках' "$default_mode")" in
+				1|sni-mux) OWRT_REMOTE_TLS_MODE=sni-mux ;;
+				2|managed) OWRT_REMOTE_TLS_MODE=managed ;;
+				3|external) OWRT_REMOTE_TLS_MODE=external ;;
+				4|none) OWRT_REMOTE_TLS_MODE=none ;;
+				*) die "Выберите вариант от 1 до 4 и запустите установщик снова. Файлы Hub ещё не изменены." ;;
+			esac
+			case "$OWRT_REMOTE_TLS_MODE" in
+				managed|sni-mux)
+					info "Откройте в firewall провайдера TCP 80 (для Let's Encrypt) и TCP 443."
+					info "Заранее направьте DNS A-записи доменов на IP этого VPS."
+					;;
+			esac
+			address_default="${OWRT_REMOTE_DOMAIN:-$(detect_public_vps_host)}"
+			[ "$OWRT_REMOTE_TLS_MODE" != "sni-mux" ] || address_default="${OWRT_REMOTE_DOMAIN:-}"
+			OWRT_REMOTE_DOMAIN="$(prompt 'Домен панели (без https:// и без пути)' "$address_default")"
+			case "$OWRT_REMOTE_TLS_MODE" in
+				sni-mux)
+					info "Укажите второй домен для Reality (self-sni) и живого сайта-заглушки."
+					OWRT_REMOTE_CAMO_DOMAIN="$(prompt 'Домен-заглушка (Reality SNI)' "${OWRT_REMOTE_CAMO_DOMAIN:-}")"
+					;;
+			esac
+		fi
 	fi
 	apply_mode_defaults
 	validate_sni_mux_domains
@@ -538,7 +563,7 @@ install_files() {
 	cache_bust="$(date +%s)"
 	$SUDO mkdir -p /opt/owrt-remote/static "$STATE_DIR" /etc/xray
 	$SUDO wget -O /opt/owrt-remote/owrt-remote-hub.py "$RAW_BASE/vps/owrt-remote-hub.py?v=$cache_bust" || die "не удалось загрузить Hub"
-	for component in hub_release.py hub_import.py hub_extensions.py hub_fleet_migration.py hub_fleet_api.py hub_fleet_driver.py hub_fleet_bootstrap.py update-public-key.pem log-maintenance.py router-models.json; do
+	for component in hub_release.py hub_import.py hub_extensions.py hub_fleet_migration.py hub_fleet_api.py hub_fleet_driver.py hub_fleet_bootstrap.py hardware_health.py backup_manager.py upgrade_manager.py fleet_integrity.py update-public-key.pem log-maintenance.py router-models.json; do
 		$SUDO wget -O "/opt/owrt-remote/$component" "$RAW_BASE/vps/$component?v=$cache_bust" || die "не удалось загрузить $component"
 	done
 	install_mobile_api
@@ -766,13 +791,13 @@ install_camouflage_site() {
 	root="/var/www/owrt-remote-status"
 	$SUDO mkdir -p "$root"
 	cache_bust="$(date +%s)"
-	for asset in index.html history.html robots.txt sitemap.xml 404.html favicon.svg favicon.ico; do
+	for asset in index.html history.html docs.html robots.txt sitemap.xml 404.html favicon.svg favicon.png favicon.ico; do
 		if ! $SUDO wget -q -O "$root/$asset" "$RAW_BASE/camouflage/$asset?v=$cache_bust"; then
 			warn "камуфляж: не удалось загрузить camouflage/$asset"
 		fi
 	done
 	[ -s "$root/index.html" ] || die "камуфляж: не удалось развернуть camouflage/index.html"
-	$SUDO chmod 644 "$root/index.html" "$root/history.html" "$root/robots.txt" "$root/sitemap.xml" "$root/404.html" 2>/dev/null || true
+	$SUDO chmod 644 "$root/index.html" "$root/history.html" "$root/docs.html" "$root/robots.txt" "$root/sitemap.xml" "$root/404.html" 2>/dev/null || true
 	info "Камуфляжный сайт развёрнут: $root"
 }
 
@@ -869,6 +894,8 @@ render_xray_config() {
 		return 2
 	fi
 	render_log="$($SUDO env \
+		OWRT_REMOTE_REVERSE_TRANSPORT="${OWRT_REMOTE_REVERSE_TRANSPORT:-tls}" \
+		OWRT_REMOTE_XRAY_LISTEN_PORT="${OWRT_REMOTE_XRAY_LISTEN_PORT}" \
 		OWRT_REMOTE_REVERSE_TLS_CERT="$render_cert" \
 		OWRT_REMOTE_REVERSE_TLS_KEY="$render_key" \
 		OWRT_REMOTE_REVERSE_TLS_SERVER_NAME="$(transport_value OWRT_REMOTE_REVERSE_TLS_SERVER_NAME)" \
@@ -1120,7 +1147,11 @@ print_result() {
 		external)  info "Панель: через ваш reverse-proxy -> http://127.0.0.1:${OWRT_REMOTE_PORT}" ;;
 		none)      info "Панель: http://${OWRT_REMOTE_BIND}:${OWRT_REMOTE_PORT}/ (локальная проверка; доступ через SSH-туннель)" ;;
 	esac
-	info "Вход: $HUB_LOGIN / $HUB_PASSWORD"
+	if [ -n "${HUB_PASSWORD:-}" ]; then
+		info "Вход: $HUB_LOGIN / $HUB_PASSWORD"
+	else
+		info "Вход: $HUB_LOGIN (существующий пароль сохранён)"
+	fi
 	# Только измеренные факты: строки ниже заполняются проверками, а не
 	# предположениями, поэтому «не ответил» печатается лишь при реальном отказе.
 	case "${WEB_ENTRY_STATE:-}" in
@@ -1214,8 +1245,48 @@ do_configure() {
 	info "Конфигурация обновлена. Перезапусти: sudo systemctl restart owrt-remote owrt-remote-xray"
 }
 
+do_update() {
+	info "Обновляю $APP_NAME ($INSTALLER_VERSION) с сохранением настроек..."
+	RESET_LOGIN=0
+	load_env_file
+	apply_mode_defaults
+	if [ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ]; then
+		OWRT_REMOTE_REVERSE_TRANSPORT=reality
+		generate_reality_keys
+	fi
+	install_files
+	install_python_deps
+	install_xray_service
+	$SUDO systemctl daemon-reload
+	start_hub
+	check_hub || die "Hub обновлён, но сервис не поднялся. Лог выше."
+	if [ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ]; then
+		install_camouflage_site
+	fi
+	if [ "${OWRT_REMOTE_TLS_MODE}" = "managed" ] || [ "${OWRT_REMOTE_TLS_MODE}" = "sni-mux" ]; then
+		HTTPS_OK=1
+	fi
+	start_xray
+	check_web_entry
+	print_result
+}
+
 do_install() {
-	require_new_installation
+	if [ -e /opt/owrt-remote/owrt-remote-hub.py ] || [ -e "$STATE_DIR/hub.db" ]; then
+		if [ "${HUB_UPDATE:-0}" = "1" ]; then
+			do_update
+			return 0
+		fi
+		if [ "$HUB_CONFIRM" != "1" ] && (: </dev/tty) 2>/dev/null; then
+			load_env_file
+			configure_wizard
+			if [ "${reconfigure:-0}" = "0" ]; then
+				do_update
+				return 0
+			fi
+		fi
+		die "Hub уже установлен. Для обновления запустите: $0 update"
+	fi
 	[ -z "$HUB_PASSWORD" ] || [ "${#HUB_PASSWORD}" -ge 12 ] || die 'HUB_PASSWORD должен содержать минимум 12 символов; файлы Hub не изменены'
 	info "Ставлю $APP_NAME ($INSTALLER_VERSION)..."
 	load_env_file
@@ -1264,7 +1335,8 @@ do_install() {
 
 case "${1:-install}" in
 	install)   do_install ;;
+	update)    do_update ;;
 	configure) do_configure ;;
 	preflight) do_preflight ;;
-	*) echo "Usage: $0 install|configure|preflight" >&2; exit 2 ;;
+	*) echo "Usage: $0 install|update|configure|preflight" >&2; exit 2 ;;
 esac

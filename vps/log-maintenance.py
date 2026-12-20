@@ -561,12 +561,14 @@ def install(hub_candidate=None, backup=BACKUP):
 
 
 def check_health(revision):
+    import os
     import urllib.request
+    hub_port = os.environ.get("OWRT_REMOTE_PORT", "8088").strip() or "8088"
     # No proxy environment / shell wildcard expansion. Retry startup quietly.
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for attempt in range(15):
         try:
-            with client.open("http://127.0.0.1:8088/health?panel-update=1", timeout=3) as response:
+            with client.open(f"http://127.0.0.1:{hub_port}/health?panel-update=1", timeout=3) as response:
                 data = json.load(response)
                 if data.get("ok") and data.get("revision") == revision:
                     return

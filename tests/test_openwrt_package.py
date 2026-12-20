@@ -120,8 +120,11 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(keep.read_text(), "do not delete")
 
     def test_local_ipk_is_native_and_contains_valid_payload_and_dependencies(self):
-        for tool in ('stat','base64','sha256sum','head','readlink','mktemp'):
-            self.assertIn('coreutils-'+tool,p.dependencies())
+        deps = p.dependencies()
+        for core_dep in ('luci-base', 'rpcd-mod-file', 'uhttpd', 'jsonfilter', 'curl', 'ca-bundle', 'openssl-util', 'flock', 'coreutils-timeout'):
+            self.assertIn(core_dep, deps)
+        for heavy_dep in ('etherwake', 'coreutils-base64', 'coreutils-stat', 'coreutils-sha256sum'):
+            self.assertNotIn(heavy_dep, deps)
         package = p.pack_ipk(self.root / "test.ipk")
         result = p.verify_package(package)
         self.assertTrue(result["verified"])

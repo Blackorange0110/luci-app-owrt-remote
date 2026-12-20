@@ -81,7 +81,7 @@ restore() {
 		uci revert owrtremote || true
 		if [ -s "$backup" ]; then
 			uci import owrtremote <"$backup" && uci commit owrtremote ||
-				echo 'Íå óäàëîñü âîññòàíîâèòü UCI-êîíôèãóðàöèþ.' >&2
+				echo 'ÐÐµ ÑƒÐ´Ð°Ð»Ð¾ÑÑŒ Ð²Ð¾ÑÑÑ‚Ð°Ð½Ð¾Ð²Ð¸Ñ‚ÑŒ UCI-ÐºÐ¾Ð½Ñ„Ð¸Ð³ÑƒÑ€Ð°Ñ†Ð¸ÑŽ.' >&2
 		else
 			rm -f /etc/config/owrtremote
 		fi
@@ -127,5 +127,5 @@ while [ "$attempt" -lt 6 ]; do
 	sleep 2
 done
 owrt-remote heartbeat-diagnostics
-echo 'Hub íå ïîäòâåðäèë ñâÿçü èëè watchdog íå çàïóñòèëñÿ. Âîññòàíàâëèâàþ ïðåäûäóùèå íàñòðîéêè.' >&2
+echo 'Hub Ð½Ðµ Ð¿Ð¾Ð´Ñ‚Ð²ÐµÑ€Ð´Ð¸Ð» ÑÐ²ÑÐ·ÑŒ Ð¸Ð»Ð¸ watchdog Ð½Ðµ Ð·Ð°Ð¿ÑƒÑÑ‚Ð¸Ð»ÑÑ. Ð’Ð¾ÑÑÑ‚Ð°Ð½Ð°Ð²Ð»Ð¸Ð²Ð°ÑŽ Ð¿Ñ€ÐµÐ´Ñ‹Ð´ÑƒÑ‰Ð¸Ðµ Ð½Ð°ÑÑ‚Ñ€Ð¾Ð¹ÐºÐ¸.' >&2
 exit 1

@@ -239,9 +239,10 @@ install_config() {
 	mkdir -p "$(dirname "$dst")"
 	if [ -f "$dst" ]; then
 		info "Оставляю существующий конфиг: $dst"
+		chmod 0600 "$dst"
 		return
 	fi
-	install_file "$rel" 0644
+	install_file "$rel" 0600
 }
 
 make_key() {
@@ -250,12 +251,16 @@ make_key() {
 	key_file="$key_dir/web.key"
 	mkdir -p "$key_dir"
 	if [ ! -s "$key_file" ]; then
-		if command -v hexdump >/dev/null 2>&1; then
-			key="$(dd if=/dev/urandom bs=16 count=1 2>/dev/null | hexdump -v -e '16/1 "%02x"')"
-		else
-			key="$(date +%s)-$$"
-		fi
-		printf '%s\n' "$key" >"$key_file"
+		local tmp_key
+		tmp_key="$(mktemp "$key_dir/.web.key.XXXXXX")"
+		dd if=/dev/urandom of="$tmp_key" bs=32 count=1 2>/dev/null
+		[ "$(wc -c <"$tmp_key")" -eq 32 ] || { rm -f "$tmp_key"; die 'недостаточно случайных байт для web.key'; }
+		key="$(sha256sum "$tmp_key")"
+		key="${key%% *}"
+		[ "${#key}" -eq 64 ] || { rm -f "$tmp_key"; die 'не удалось сгенерировать web.key'; }
+		printf '%s\n' "$key" >"$tmp_key"
+		chmod 0600 "$tmp_key"
+		mv -f "$tmp_key" "$key_file"
 	fi
 	chmod 0600 "$key_file"
 	cat "$key_file"
@@ -354,15 +359,6 @@ ensure_install_dependencies() {
 	command -v openssl >/dev/null 2>&1 || need="$need openssl-util"
 	command -v flock >/dev/null 2>&1 || need="$need flock"
 	command -v timeout >/dev/null 2>&1 || need="$need coreutils-timeout"
-	for tool in stat base64 sha256sum head readlink mktemp; do
-		if ! command -v "$tool" >/dev/null 2>&1; then
-			need="$need coreutils-$tool"
-		elif [ "$tool" = stat ] && ! stat -c '%s %a' / >/dev/null 2>&1; then
-			need="$need coreutils-stat"
-		elif [ "$tool" = base64 ] && ! printf dGVzdA== | base64 -d >/dev/null 2>&1; then
-			need="$need coreutils-base64"
-		fi
-	done
 	if [ ! -s /etc/ssl/cert.pem ] && [ ! -s /etc/ssl/certs/ca-certificates.crt ]; then
 		case "$(package_manager)" in apk) ca=ca-certificates ;; *) ca=ca-bundle ;; esac
 		need="$need $ca"
@@ -375,17 +371,13 @@ ensure_install_dependencies() {
 	command -v curl >/dev/null 2>&1 && command -v jsonfilter >/dev/null 2>&1 || die 'curl/jsonfilter unavailable after dependency installation'
 	command -v openssl >/dev/null 2>&1 || die 'openssl unavailable: signed updates cannot be verified'
 	command -v flock >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1 || die 'flock/timeout unavailable: bounded update operations cannot run'
-	for tool in stat base64 sha256sum head readlink mktemp; do
-		command -v "$tool" >/dev/null 2>&1 || die "file manager dependency unavailable after installation: $tool"
-	done
-	stat -c '%s %a' / >/dev/null 2>&1 || die 'file manager stat format unavailable after installation'
-	printf dGVzdA== | base64 -d >/dev/null 2>&1 || die 'file manager base64 decoder unavailable after installation'
 	curl --version >/dev/null 2>&1 || die 'installed curl cannot run on this firmware'
 	[ -s /etc/ssl/cert.pem ] || [ -s /etc/ssl/certs/ca-certificates.crt ] || die 'trusted CA bundle unavailable after dependency installation'
 }
 
 ensure_wol_support() {
 	local need manager tool_pkg candidate
+	[ "${OWRT_INSTALL_WOL:-0}" = "1" ] || return 0
 	[ "${ROOT%/}" = "" ] || return 0
 	manager="$(package_manager)"
 	[ "$manager" != "unknown" ] || {
@@ -462,6 +454,14 @@ ensure_install_dependencies
 INSTALL_STAGE=files
 install_file "usr/sbin/owrt-remote" 0755
 install_file "usr/lib/owrt-remote/wan.sh" 0644
+install_file "usr/lib/owrt-remote/modules.sh" 0644
+install_file "usr/lib/owrt-remote/channels.sh" 0644
+install_file "usr/lib/owrt-remote/health.sh" 0644
+install_file "usr/lib/owrt-remote/backup.sh" 0644
+install_file "usr/lib/owrt-remote/guard.sh" 0644
+install_file "usr/lib/owrt-remote/mesh_and_mac.sh" 0644
+install_file "usr/lib/owrt-remote/integrations/podkop.sh" 0644
+install_file "usr/lib/owrt-remote/integrations/tailscale.sh" 0644
 install_file "usr/lib/owrt-remote/control.sh" 0644
 install_file "usr/lib/owrt-remote/apply-config.sh" 0644
 install_file "usr/lib/owrt-remote/migration.sh" 0644
@@ -481,6 +481,7 @@ run_step retire-journal env OWRT_REMOTE_RETIRE_ROOT="$ROOT" sh "$(target_path us
 install_file "etc/init.d/owrt-remote" 0755
 install_file "etc/init.d/owrt-remote-migration" 0755
 install_file "etc/hotplug.d/iface/99-owrt-remote" 0755
+install_file "lib/upgrade/keep.d/owrt-remote" 0644
 install_config
 install_file "www/cgi-bin/owrt-remote" 0755
 install_file "www/luci-static/resources/owrt_remote_effects.js" 0644
@@ -501,6 +502,14 @@ if [ -x "$(target_path etc/init.d/rpcd)" ]; then
 		run_step rpcd-reload "$(target_path etc/init.d/rpcd)" reload || die "rpcd reload failed"
 	else
 		run_step rpcd-start "$(target_path etc/init.d/rpcd)" start || die "rpcd start failed"
+	fi
+fi
+
+if [ "${ROOT%/}" = "" ] && command -v uci >/dev/null 2>&1; then
+	if [ "$(uci -q get uhttpd.main.redirect_https 2>/dev/null || true)" = "1" ]; then
+		uci set uhttpd.main.redirect_https='0'
+		uci commit uhttpd
+		info "uhttpd: отключён redirect_https для работы обратного туннеля LuCI на 127.0.0.1:80"
 	fi
 fi
 

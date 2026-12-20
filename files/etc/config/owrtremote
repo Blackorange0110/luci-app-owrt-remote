@@ -1,5 +1,8 @@
 config remote 'main'
 	option enabled '0'
+	option deployment_mode 'standalone'
+	option ui_level 'basic'
+	option modules_enabled 'core health backup'
 	option router_id 'main'
 	option router_name 'Главный роутер'
 	option role 'main'

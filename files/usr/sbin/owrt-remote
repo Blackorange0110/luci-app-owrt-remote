@@ -14,8 +14,14 @@ XRAY_RELEASE_VERSION="${XRAY_RELEASE_VERSION:-}"
 XRAY_RELEASE_API_URL="${XRAY_RELEASE_API_URL:-https://api.github.com/repos/yichya/openwrt-xray/releases}"
 
 log() {
-	# Interactive diagnostics go to stderr; managed services do not archive them.
-	[ "${OWRT_REMOTE_SERVICE_LOG:-0}" = 1 ] || printf '%s\n' "$*" >&2
+	# Interactive diagnostics go to stderr; managed services log to syslog (RAM ring buffer).
+	if [ "${OWRT_REMOTE_SERVICE_LOG:-0}" = 1 ]; then
+		if command -v logger >/dev/null 2>&1; then
+			logger -t owrt-remote -- "$*" >/dev/null 2>&1 || true
+		fi
+		return 0
+	fi
+	printf '%s\n' "$*" >&2
 }
 
 die() {
@@ -386,8 +392,28 @@ active_ssh_session() {
 	return 1
 }
 
+xray_runtime_bin_file() {
+	printf '%s/bin-path' "$(xray_runtime_dir)"
+}
+
+xray_set_runtime_bin() {
+	local dir file
+	dir="$(xray_runtime_dir)"
+	mkdir -p "$dir" 2>/dev/null || return 0
+	file="$(xray_runtime_bin_file)"
+	printf '%s\n' "$1" >"$file" 2>/dev/null || true
+}
+
 xray_bin_path() {
-	local configured candidate
+	local runtime_file configured candidate
+	runtime_file="$(xray_runtime_bin_file 2>/dev/null || printf '/tmp/owrt-xray/bin-path')"
+	if [ -r "$runtime_file" ]; then
+		configured="$(sed -n '1p' "$runtime_file" 2>/dev/null || true)"
+		if [ -n "$configured" ] && [ -x "$configured" ]; then
+			printf '%s' "$configured"
+			return
+		fi
+	fi
 	configured="$(uci_get xray_bin /usr/bin/xray)"
 	if [ -x "$configured" ]; then
 		printf '%s' "$configured"
@@ -885,6 +911,7 @@ heartbeat_json() {
   "sample_uptime_ms": $(safe_num "$sample_ms" 0),
   "name": $(json_string "$router_name"),
   "role": $(json_string "$role"),
+  "deployment_mode": $(json_string "$(uci_get deployment_mode standalone)"),
   "model": $(json_string "$(host_model)"),
   "board": $(json_string "$(board_name)"),
   "release": $(json_string "$(release_text)"),
@@ -913,6 +940,60 @@ heartbeat_json() {
   "xray_control_result": $(xray_control_result_json || printf null),
   "ssh": $(json_string "$ssh_state"),
   "tachyon": $(tachyon_json),
+  "podkop": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/integrations/podkop.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/integrations/podkop.sh
+      if module_enabled podkop && podkop_installed; then podkop_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "tailscale": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/integrations/tailscale.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/integrations/tailscale.sh
+      if module_enabled tailscale && tailscale_installed; then tailscale_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "health": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/health.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/health.sh
+      if module_enabled health; then health_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "guard": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/guard.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/guard.sh
+      if module_enabled guard; then guard_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "macs": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/mesh_and_mac.sh
+      if module_enabled mac; then mac_runtime_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "mesh": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/mesh_and_mac.sh
+      if module_enabled mesh; then mesh_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
   "event": $(json_string "$event"),
   "service": $(json_string "$service_state")
 }
@@ -1161,8 +1242,6 @@ heartbeat_apply_hub_update() {
 	log "heartbeat updated hub settings: hub_url=$(uci_get hub_url '') public_url=$(uci_get public_url '') vps_host=$(uci_get vps_host '')"
 	if [ "$mode" = auto ] && [ -n "$next_vps_host" ] && [ "$old_vps_host" != "$next_vps_host" ]; then
 		log "heartbeat updated vps_host: old=$old_vps_host new=$next_vps_host reason=hub_update mode=auto"
-		# The running Xray keeps its old address until it is restarted.
-		( sleep 2; /etc/init.d/owrt-remote restart >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
 	fi
 }
 
@@ -1659,9 +1738,7 @@ xray_cache_restore() (
 		chmod 755 "$temp" && "$temp" version >/dev/null 2>&1 || continue
 		xray_validate_transport_binary "$temp" || continue
 		mv -f "$temp" "$dir/xray" || return 1
-		if [ "$(uci_get xray_bin '')" != "$dir/xray" ]; then
-			uci set "$CONFIG.$SECTION.xray_bin=$dir/xray" && uci commit "$CONFIG" || return 1
-		fi
+		xray_set_runtime_bin "$dir/xray"
 		log 'Xray: восстановлен из постоянного кэша без загрузки из интернета'
 		return 0
 	done
@@ -2027,6 +2104,8 @@ install_xray_tmp_locked() (
 			fi
 			xray_check_package_metadata "$package" "$work" "$asset" || { rc=$?; continue; }
 			xray_package_extract_binary "$package" "$work/xray.new" "$asset" || { rc=$?; log "Xray: extraction failed for $asset (rc=$rc)"; continue; }
+			# Free /tmp space before running binary validation and cache save on low-RAM devices.
+			rm -f "$package"
 			[ -s "$work/xray.new" ] && [ "$(wc -c <"$work/xray.new")" -le 67108864 ] || { rc=1; continue; }
 			chmod 755 "$work/xray.new" || return 1
 			"$work/xray.new" version >"$work/version" 2>&1 || { rc=$?; log "Xray: binary cannot run on this firmware (rc=$rc)"; head -c 4096 "$work/version" >&2; continue; }
@@ -2034,14 +2113,13 @@ install_xray_tmp_locked() (
 			[ "$version" = "${tag#v}" ] || { log 'Xray: binary version does not match release'; rc=1; continue; }
 			xray_validate_transport_binary "$work/xray.new" || { rc=$?; continue; }
 			log "Xray: compatible package found: $asset"
-			# Publish and verify a bootable copy before replacing any executable.
-			# Failure leaves both the old binary and UCI completely untouched.
-			xray_cache_save "$work/xray.new" || { log 'Xray: persistent cache could not be created; existing Xray preserved'; return 1; }
-			log 'Xray: persistent cache created; installing Xray...'
-			mv -f "$work/xray.new" "$dir/xray" || return 1
-			if [ "$(uci_get xray_bin '')" != "$dir/xray" ]; then
-				uci set "$CONFIG.$SECTION.xray_bin=$dir/xray" && uci commit "$CONFIG" || return 1
+			if xray_cache_save "$work/xray.new"; then
+				log 'Xray: persistent cache created; installing Xray...'
+			else
+				log 'Xray: persistent cache unavailable (low flash); continuing with RAM install in /tmp'
 			fi
+			mv -f "$work/xray.new" "$dir/xray" || return 1
+			xray_set_runtime_bin "$dir/xray"
 			printf 'OK: Xray installed in %s\nOK: Xray %s\n' "$dir/xray" "$version"
 			return 0
 		done <"$work/candidates"
@@ -2078,11 +2156,8 @@ ensure_xray_available() {
 	fi
 
 	if [ -n "$found" ] && xray_binary_usable "$found"; then
-		[ "$found" = "$configured" ] || {
-			uci set "$CONFIG.$SECTION.xray_bin=$found"
-			uci commit "$CONFIG"
-			log "Xray found: $found"
-		}
+		xray_set_runtime_bin "$found"
+		log "Xray found: $found"
 		return 0
 	fi
 
@@ -2107,7 +2182,7 @@ prepare_xray() (
 			xray_bootstrap_lock || return 1
 			trap 'xray_bootstrap_unlock' EXIT
 			trap 'exit 1' INT TERM
-			xray_cache_save "$bin" || { log 'Xray: запускается из RAM; автономное восстановление после перезагрузки пока недоступно'; return 1; }
+			xray_cache_save "$bin" || log 'Xray: запускается из RAM; автономное восстановление после перезагрузки пока недоступно'
 			;;
 	esac
 )
@@ -2242,6 +2317,106 @@ case "$cmd" in
 		;;
 	heartbeat-loop)
 		heartbeat_loop
+		;;
+	modules)
+		[ -r /usr/lib/owrt-remote/modules.sh ] || die "modules.sh missing"
+		. /usr/lib/owrt-remote/modules.sh
+		modules_status_json
+		printf '\n'
+		;;
+	channels)
+		[ -r /usr/lib/owrt-remote/channels.sh ] || die "channels.sh missing"
+		. /usr/lib/owrt-remote/channels.sh
+		channels_status_json
+		printf '\n'
+		;;
+	channel-run)
+		[ -r /usr/lib/owrt-remote/channels.sh ] || die "channels.sh missing"
+		. /usr/lib/owrt-remote/channels.sh
+		channel_run "${1:-}"
+		;;
+	podkop-status)
+		[ -r /usr/lib/owrt-remote/integrations/podkop.sh ] || die "podkop.sh missing"
+		. /usr/lib/owrt-remote/integrations/podkop.sh
+		podkop_status_json
+		printf '\n'
+		;;
+	podkop-heal)
+		[ -r /usr/lib/owrt-remote/integrations/podkop.sh ] || die "podkop.sh missing"
+		. /usr/lib/owrt-remote/integrations/podkop.sh
+		podkop_heal
+		;;
+	tailscale-status)
+		[ -r /usr/lib/owrt-remote/integrations/tailscale.sh ] || die "tailscale.sh missing"
+		. /usr/lib/owrt-remote/integrations/tailscale.sh
+		tailscale_status_json
+		printf '\n'
+		;;
+	health)
+		[ -r /usr/lib/owrt-remote/health.sh ] || die "health.sh missing"
+		. /usr/lib/owrt-remote/health.sh
+		health_json
+		printf '\n'
+		;;
+	overlay-audit)
+		[ -r /usr/lib/owrt-remote/health.sh ] || die "health.sh missing"
+		. /usr/lib/owrt-remote/health.sh
+		overlay_audit_json
+		printf '\n'
+		;;
+	overlay-clean-migration)
+		[ -r /usr/lib/owrt-remote/health.sh ] || die "health.sh missing"
+		. /usr/lib/owrt-remote/health.sh
+		overlay_clean_migration
+		;;
+	backup-preflight)
+		[ -r /usr/lib/owrt-remote/backup.sh ] || die "backup.sh missing"
+		. /usr/lib/owrt-remote/backup.sh
+		backup_preflight_json
+		printf '\n'
+		;;
+	backup-create)
+		[ -r /usr/lib/owrt-remote/backup.sh ] || die "backup.sh missing"
+		. /usr/lib/owrt-remote/backup.sh
+		backup_create_verified "${1:-/tmp/owrt-remote-backup.tar.gz}"
+		;;
+	guard-status)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_status_json
+		printf '\n'
+		;;
+	guard-arm)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_arm "$@"
+		;;
+	guard-confirm)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_confirm "${1:-}"
+		;;
+	guard-rollback)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_rollback "${1:-manual}"
+		;;
+	guard-reset-breaker)
+		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
+		. /usr/lib/owrt-remote/guard.sh
+		guard_reset_breaker
+		;;
+	mac-status)
+		[ -r /usr/lib/owrt-remote/mesh_and_mac.sh ] || die "mesh_and_mac.sh missing"
+		. /usr/lib/owrt-remote/mesh_and_mac.sh
+		mac_runtime_json
+		printf '\n'
+		;;
+	mesh-status)
+		[ -r /usr/lib/owrt-remote/mesh_and_mac.sh ] || die "mesh_and_mac.sh missing"
+		. /usr/lib/owrt-remote/mesh_and_mac.sh
+		mesh_status_json
+		printf '\n'
 		;;
 	heartbeat-diagnostics)
 		heartbeat_diagnostics

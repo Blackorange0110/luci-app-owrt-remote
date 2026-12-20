@@ -7,8 +7,8 @@ STATE="$ROOT/tmp/owrt-remote-panel-update"
 BACKUP="$ROOT/etc/owrt-remote/panel-update-backup"
 SERVICE="$ROOT/etc/init.d/owrt-remote"
 SELF="$ROOT/usr/lib/owrt-remote/panel-update.sh"
-RAW='https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote'
-API='https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/commits/main'
+RAW="${OWRT_PANEL_UPDATE_RAW:-$(uci -q get owrtremote.main.update_raw_url 2>/dev/null || printf 'https://raw.githubusercontent.com/Blackorange0110/luci-app-owrt-remote')}"
+API="${OWRT_PANEL_UPDATE_API:-$(uci -q get owrtremote.main.update_api_url 2>/dev/null || printf 'https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/commits/main')}"
 paths='usr/sbin/owrt-remote
 usr/lib/owrt-remote/wan.sh
 usr/lib/owrt-remote/control.sh
@@ -24,9 +24,18 @@ usr/lib/owrt-remote/tachyon.sh
 usr/lib/owrt-remote/retire-logs.sh
 usr/lib/owrt-remote/panel-update.sh
 usr/lib/owrt-remote/panel-download.sh
+usr/lib/owrt-remote/modules.sh
+usr/lib/owrt-remote/channels.sh
+usr/lib/owrt-remote/health.sh
+usr/lib/owrt-remote/backup.sh
+usr/lib/owrt-remote/guard.sh
+usr/lib/owrt-remote/mesh_and_mac.sh
+usr/lib/owrt-remote/integrations/podkop.sh
+usr/lib/owrt-remote/integrations/tailscale.sh
 etc/init.d/owrt-remote
 etc/init.d/owrt-remote-migration
 etc/hotplug.d/iface/99-owrt-remote
+lib/upgrade/keep.d/owrt-remote
 www/cgi-bin/owrt-remote
 www/luci-static/resources/owrt_remote_effects.js
 www/luci-static/resources/owrt_remote_update.js

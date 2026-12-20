@@ -31,15 +31,32 @@ h() {
 }
 
 url_decode() {
-	local data
-	data="$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"
-	printf '%b' "$data"
+	LC_ALL=C awk '
+		BEGIN {
+			for (i = 0; i < 256; i++) hex[sprintf("%02X", i)] = sprintf("%c", i)
+			for (i = 0; i < 256; i++) hex[sprintf("%02x", i)] = sprintf("%c", i)
+		}
+		{
+			s = $0
+			gsub(/\+/, " ", s)
+			out = ""
+			while (match(s, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+				out = out substr(s, 1, RSTART - 1) hex[substr(s, RSTART + 1, 2)]
+				s = substr(s, RSTART + 3)
+			}
+			printf "%s", out s
+			if (NR > 1) printf "\n"
+		}
+	' <<EOF
+$1
+EOF
 }
 
 parse_params() {
-	local data old_ifs pair key value
+	local data old_ifs glob_was_off pair key value
 	data="$1"
 	old_ifs="$IFS"
+	case $- in *f*) glob_was_off=1 ;; *) glob_was_off=0; set -f ;; esac
 	IFS='&'
 	for pair in $data; do
 		key="${pair%%=*}"
@@ -52,6 +69,7 @@ parse_params() {
 		[ -n "$key" ] && printf '%s\t%s\n' "$key" "$value" >>"$PARAMS_FILE"
 	done
 	IFS="$old_ifs"
+	[ "$glob_was_off" = 1 ] || set +f
 }
 
 param() {
@@ -73,14 +91,20 @@ has_param() {
 }
 
 read_request() {
-	local post_data
+	local clen post_data
 	: >"$PARAMS_FILE"
 	parse_params "${QUERY_STRING:-}"
 	case "${CONTENT_TYPE:-}" in
 		multipart/form-data*) return ;;
 	esac
 	if [ "${REQUEST_METHOD:-GET}" = "POST" ] && [ -n "${CONTENT_LENGTH:-}" ]; then
-		post_data="$(dd bs=1 count="$CONTENT_LENGTH" 2>/dev/null)"
+		case "$CONTENT_LENGTH" in
+			''|*[!0-9]*) return 0 ;;
+		esac
+		clen="$CONTENT_LENGTH"
+		[ "$clen" -gt 0 ] || return 0
+		[ "$clen" -le 131072 ] || clen=131072
+		post_data="$(dd bs="$clen" count=1 2>/dev/null || head -c "$clen" 2>/dev/null)"
 		parse_params "$post_data" POST
 	fi
 }
@@ -114,10 +138,6 @@ panel_update_token() {
 panel_update_confirmed() {
 	local expected
 	[ "${REQUEST_METHOD:-GET}" = POST ] || return 1
-	# Preserve clients on CGI servers exporting custom headers. OpenWrt uhttpd
-	# exports only its header allowlist, so current clients also use a POST-only
-	# proof rendered into the authenticated page. Query parameters cannot supply it.
-	[ "${HTTP_X_OWRT_PANEL_UPDATE:-}" = 1 ] && return 0
 	[ -n "$PANEL_UPDATE_POST_TOKEN" ] || return 1
 	expected="$(panel_update_token)" || return 1
 	[ "$PANEL_UPDATE_POST_TOKEN" = "$expected" ]
@@ -185,7 +205,20 @@ save_config() {
 	uci_set enabled "$enabled"
 
 	for field in router_id router_name role hub_url hub_token heartbeat_interval xray_bin xray_config vps_host vps_port vless_uuid vless_encryption vless_flow reverse_tag ssh_vless_uuid ssh_reverse_tag admin_host admin_port ssh_host ssh_port public_url; do
-		uci_set "$field" "$(param "$field")"
+		local val
+		val="$(param "$field")"
+		case "$field" in
+			hub_url|public_url)
+				case "$val" in
+					''|http://*|https://*) ;;
+					*)
+						set_result "Настройки не сохранены" "Некорректная схема URL в поле $field (разрешены только http:// и https://)." "warn"
+						return 1
+						;;
+				esac
+				;;
+		esac
+		uci_set "$field" "$val"
 	done
 	# Transport is changed only by a validated Hub export, never reset by a form
 	# that predates the TLS fields.
