@@ -23579,6 +23579,30 @@ exit 127
                     data = _hh.get_router_health_history(conn, rid)
                 self.send_json(200, {"ok": True, **data})
                 return
+        if path == "/api/fleet/mac-duplicates":
+            import fleet_integrity as _fi
+            observations = []
+            with self.app.conn() as conn:
+                profile = self.current_account_profile()
+                for r in self.visible_routers(conn, profile):
+                    st = r.get("status") if isinstance(r.get("status"), dict) else {}
+                    seg = st.get("group_id") or r.get("group_id") or "default"
+                    for m in st.get("macs") or []:
+                        if isinstance(m, dict):
+                            observations.append({**m, "router_id": r["id"], "segment": seg})
+            groups = _fi.detect_mac_duplicates(observations)
+            self.send_json(200, {"ok": True, "groups": groups})
+            return
+        if path == "/api/fleet/mesh-topology":
+            items = []
+            with self.app.conn() as conn:
+                profile = self.current_account_profile()
+                for r in self.visible_routers(conn, profile):
+                    st = r.get("status") if isinstance(r.get("status"), dict) else {}
+                    if isinstance(st.get("mesh"), dict):
+                        items.append({"router_id": r["id"], "online": bool(r.get("online")), "mesh": st["mesh"]})
+            self.send_json(200, {"ok": True, "items": items})
+            return
         if path == "/api/upgrade/jobs":
             import upgrade_manager as _um
             with self.app.conn() as conn:

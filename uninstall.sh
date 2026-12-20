@@ -30,6 +30,7 @@ rmf usr/lib/owrt-remote/channels.sh
 rmf usr/lib/owrt-remote/health.sh
 rmf usr/lib/owrt-remote/backup.sh
 rmf usr/lib/owrt-remote/guard.sh
+rmf usr/lib/owrt-remote/mesh_and_mac.sh
 rmf usr/lib/owrt-remote/integrations/podkop.sh
 rmf usr/lib/owrt-remote/integrations/tailscale.sh
 rmdir "$(target_path usr/lib/owrt-remote/integrations)" 2>/dev/null || true

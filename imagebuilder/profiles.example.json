@@ -1,0 +1,64 @@
+{
+  "openwrt_version": "25.12.6",
+  "note": "Generic hardware profiles for optional custom SquashFS ImageBuilder builds. Optional integrations (podkop, tailscale) are disabled by default.",
+  "base_packages": [
+    "luci-ssl",
+    "curl",
+    "jq",
+    "openssl-util"
+  ],
+  "profiles": {
+    "xiaomi_mi-router-ax3000t": {
+      "target": "mediatek/filogic",
+      "ib_profile": "xiaomi_mi-router-ax3000t",
+      "board_name": "xiaomi,mi-router-ax3000t"
+    },
+    "netis_nx31": {
+      "target": "mediatek/filogic",
+      "ib_profile": "netis_nx31",
+      "board_name": "netis,nx31"
+    },
+    "netcore_n60-pro": {
+      "target": "mediatek/filogic",
+      "ib_profile": "netcore_n60-pro",
+      "board_name": "netcore,n60-pro"
+    },
+    "snr_snr-cpe-ax2": {
+      "target": "mediatek/filogic",
+      "ib_profile": "snr_snr-cpe-ax2",
+      "board_name": "snr,snr-cpe-ax2"
+    },
+    "cudy_wbr3000uax-v1-ubootmod": {
+      "target": "mediatek/filogic",
+      "ib_profile": "cudy_wbr3000uax-v1-ubootmod",
+      "board_name": "cudy,wbr3000uax-v1-ubootmod"
+    },
+    "cudy_wr3000s-v1-ubootmod": {
+      "target": "mediatek/filogic",
+      "ib_profile": "cudy_wr3000s-v1-ubootmod",
+      "board_name": "cudy,wr3000s-v1-ubootmod"
+    },
+    "cudy_tr3000-256mb-v1": {
+      "target": "mediatek/filogic",
+      "ib_profile": "cudy_tr3000-256mb-v1",
+      "board_name": "cudy,tr3000-256mb-v1"
+    },
+    "xiaomi_redmi-router-ax6s": {
+      "target": "mediatek/mt7622",
+      "ib_profile": "xiaomi_redmi-router-ax6s",
+      "board_name": "xiaomi,redmi-router-ax6s"
+    },
+    "xiaomi_redmi-router-ax6s-mesh-gw": {
+      "target": "mediatek/mt7622",
+      "ib_profile": "xiaomi_redmi-router-ax6s",
+      "board_name": "xiaomi,redmi-router-ax6s",
+      "extra_packages": ["-wpad-basic-mbedtls", "wpad-mesh-openssl"]
+    },
+    "xiaomi_redmi-router-ax6s-mesh-node": {
+      "target": "mediatek/mt7622",
+      "ib_profile": "xiaomi_redmi-router-ax6s",
+      "board_name": "xiaomi,redmi-router-ax6s",
+      "extra_packages": ["-wpad-basic-mbedtls", "wpad-mesh-openssl"]
+    }
+  }
+}

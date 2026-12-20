@@ -976,6 +976,24 @@ heartbeat_json() {
       printf null
     fi
   ),
+  "macs": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/mesh_and_mac.sh
+      if module_enabled mac; then mac_runtime_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
+  "mesh": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/mesh_and_mac.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/mesh_and_mac.sh
+      if module_enabled mesh; then mesh_status_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
   "event": $(json_string "$event"),
   "service": $(json_string "$service_state")
 }
@@ -2387,6 +2405,18 @@ case "$cmd" in
 		[ -r /usr/lib/owrt-remote/guard.sh ] || die "guard.sh missing"
 		. /usr/lib/owrt-remote/guard.sh
 		guard_reset_breaker
+		;;
+	mac-status)
+		[ -r /usr/lib/owrt-remote/mesh_and_mac.sh ] || die "mesh_and_mac.sh missing"
+		. /usr/lib/owrt-remote/mesh_and_mac.sh
+		mac_runtime_json
+		printf '\n'
+		;;
+	mesh-status)
+		[ -r /usr/lib/owrt-remote/mesh_and_mac.sh ] || die "mesh_and_mac.sh missing"
+		. /usr/lib/owrt-remote/mesh_and_mac.sh
+		mesh_status_json
+		printf '\n'
 		;;
 	heartbeat-diagnostics)
 		heartbeat_diagnostics
