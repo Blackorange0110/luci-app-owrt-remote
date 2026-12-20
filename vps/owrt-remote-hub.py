@@ -9617,10 +9617,61 @@ function initHubSidebar() {
             fetch('/api/router/' + encodeURIComponent(rid) + '/hardware-health', {cache:'no-store'}).then(r => r.json()).catch(() => ({})),
             fetch('/api/router/' + encodeURIComponent(rid) + '/backups', {cache:'no-store'}).then(r => r.json()).catch(() => ({})),
           ]);
-          const samples = Array.isArray(hData.samples) ? hData.samples.slice(-3) : [];
-          const trans = Array.isArray(hData.transitions) ? hData.transitions.slice(-5) : [];
-          box.innerHTML = `<div>Последних сэмплов: ${samples.length}, переходов статуса: ${trans.length}, бэкапов: ${(bData.items || []).length}</div>`
-            + (samples.length ? `<pre style="white-space:pre-wrap;background:rgba(0,0,0,.25);padding:6px;border-radius:6px;margin-top:4px;">${esc(JSON.stringify(samples[samples.length - 1], null, 2))}</pre>` : '');
+          const rawSamples = Array.isArray(hData.samples) ? hData.samples : [];
+          const chrono = rawSamples.slice().reverse();
+          const trans = Array.isArray(hData.transitions) ? hData.transitions.slice(0, 8) : [];
+          const spark = (vals, color, label, unit) => {
+            const nums = vals.map(v => (v === null || v === undefined || Number.isNaN(Number(v))) ? null : Number(v)).filter(v => v !== null);
+            if (!nums.length) return `<div style="padding:6px 8px;border-radius:6px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.08);"><div style="font-size:11px;opacity:.75;">${esc(label)}</div><div>нет данных</div></div>`;
+            const min = Math.min(...nums), max = Math.max(...nums), span = (max - min) || 1;
+            const w = 140, h = 32;
+            const pts = nums.map((v, i) => `${nums.length === 1 ? w / 2 : (i / (nums.length - 1)) * w},${(h - 4) - ((v - min) / span) * (h - 8)}`).join(' ');
+            const last = nums[nums.length - 1];
+            return `<div style="padding:6px 8px;border-radius:6px;background:rgba(0,0,0,.22);border:1px solid rgba(255,255,255,.08);">`
+              + `<div style="display:flex;justify-content:space-between;font-size:11px;opacity:.82;"><span>${esc(label)}</span><strong>${esc(last)}${esc(unit)}</strong></div>`
+              + `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" style="display:block;margin-top:3px;"><polyline fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}"/></svg>`
+              + `</div>`;
+          };
+          const boots = [];
+          for (const s of chrono) {
+            if (s.boot_id && (!boots.length || boots[boots.length - 1].boot_id !== s.boot_id)) {
+              boots.push({boot_id: s.boot_id, observed_at: s.observed_at});
+            }
+          }
+          const routerObj = (window.ROUTERS || []).find(x => x.id === rid);
+          const hasPodkop = Boolean(routerObj && routerObj.status && routerObj.status.podkop && routerObj.status.podkop.installed);
+          const podkopBug = Boolean(routerObj && routerObj.status && routerObj.status.podkop && routerObj.status.podkop.direct_bug);
+          const chartsHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;margin:6px 0;">`
+            + spark(chrono.map(s => s.overlay_used_pct), '#38bdf8', 'Overlay', '%')
+            + spark(chrono.map(s => s.mem_available_kb != null ? Math.round(s.mem_available_kb / 1024) : null), '#22c55e', 'RAM доступно', ' МБ')
+            + spark(chrono.map(s => s.ecc_failures_max), '#ef4444', 'NAND ECC fail', '')
+            + spark(chrono.map(s => (s.bad_blocks_max || 0) + (s.ubifs_errors || 0)), '#f59e0b', 'BadBlk + UBIFS', '')
+            + `</div>`;
+          const transHtml = trans.length
+            ? `<div style="margin-top:6px;"><strong>Переходы статуса (${trans.length}):</strong>` + trans.map(t => `<div style="font-size:12px;opacity:.85;"><code>${esc(t.from_status || '—')} → ${esc(t.to_status || '—')}</code> · ${esc(t.reason || '')}</div>`).join('') + `</div>`
+            : '';
+          const bootsHtml = boots.length
+            ? `<div style="margin-top:4px;font-size:12px;opacity:.82;"><strong>Перезагрузки (boot_id):</strong> ${boots.slice(-5).map(b => `<code>${esc(String(b.boot_id).slice(0, 8))}</code>`).join(' → ')}</div>`
+            : '';
+          const podkopBtnHtml = hasPodkop
+            ? `<div style="margin-top:6px;display:flex;gap:8px;align-items:center;"><button type="button" class="btn btn-xs" data-podkop-heal="${esc(rid)}">${podkopBug ? 'Исправить Podkop DIRECT_BUG' : 'Проверить/перезапустить Podkop'}</button><span class="podkop-heal-st" style="font-size:12px;opacity:.85;"></span></div>`
+            : '';
+          box.innerHTML = `<div style="font-size:12px;opacity:.85;">Сэмплов: ${rawSamples.length}, бэкапов: ${(bData.items || []).length}</div>`
+            + chartsHtml + bootsHtml + transHtml + podkopBtnHtml;
+          box.querySelector('[data-podkop-heal]')?.addEventListener('click', async ev => {
+            const btn = ev.currentTarget;
+            const stSpan = box.querySelector('.podkop-heal-st');
+            btn.disabled = true;
+            if (stSpan) stSpan.textContent = 'Выполняется podkop-heal…';
+            try {
+              const r = await fetch('/api/router/' + encodeURIComponent(rid) + '/podkop-heal', {method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}'}).then(x => x.json());
+              if (stSpan) stSpan.textContent = r.ok ? 'Выполнено: ' + (r.output || 'OK') : ('Ошибка: ' + (r.error || 'сбой'));
+            } catch (e) {
+              if (stSpan) stSpan.textContent = 'Ошибка: ' + (e.message || e);
+            } finally {
+              btn.disabled = false;
+            }
+          });
         });
       });
       if (focusRouterId) body.querySelector(`[data-hh-detail="${CSS.escape(focusRouterId)}"]`)?.click();
@@ -25312,6 +25363,35 @@ exit 127
                 ib_url = f"https://downloads.openwrt.org/releases/{ver}/targets/{target}/openwrt-imagebuilder-{ver}-{target.replace('/', '-')}.Linux-x86_64.tar.zst"
                 cmd = f"make image PROFILE={shlex.quote(profile)} PACKAGES={shlex.quote(pkg_str)}"
                 self.send_json(200, {"ok": True, "target": target, "profile": profile, "version": ver, "imagebuilder_url": ib_url, "command": cmd})
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/podkop-heal"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                ssh_port = int(row["ssh_entry_port"] or 0)
+                if ssh_port <= 0:
+                    raise ValueError("У роутера не задан ssh_entry_port")
+                kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                hub_key = Path(STATE_DIR) / "hub_router_ed25519"
+                ssh_base = [
+                    "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", f"UserKnownHostsFile={kh_file}",
+                    *(["-i", str(hub_key)] if hub_key.is_file() else []),
+                    "-p", str(ssh_port), "root@127.0.0.1",
+                ]
+                proc = subprocess.run(ssh_base + ["owrt-remote podkop-heal"], capture_output=True, text=True, timeout=45)
+                if proc.returncode != 0:
+                    raise ValueError((proc.stderr or proc.stdout or "podkop-heal failed").strip())
+                self.send_json(200, {"ok": True, "output": (proc.stdout or "OK").strip()})
             except Exception as exc:
                 self.send_json(400, {"ok": False, "error": str(exc)})
             return
