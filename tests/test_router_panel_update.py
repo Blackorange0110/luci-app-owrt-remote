@@ -257,7 +257,8 @@ remote_download() {
         self.assertIn('403 Forbidden', cgi(method='POST'))
         self.assertIn('Доступ', cgi(key='wrong'))
         self.assertIn('"status":"idle"', cgi(operation='status'))
-        self.assertIn('400 Bad Request', cgi(method='POST', header='1', operation='rollback'))
+        self.assertIn('403 Forbidden', cgi(method='POST', header='1', operation='rollback'))
+        self.assertIn('400 Bad Request', cgi(method='POST', body='panel_update_token='+proof, operation='rollback'))
         # No custom header is exported by uhttpd. A proof from the authenticated
         # page must work for check/install, while a URL-only/invalid proof cannot.
         self.assertIn('"ok":true', cgi(method='POST', body='panel_update_token='+proof))
