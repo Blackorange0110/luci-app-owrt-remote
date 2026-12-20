@@ -161,7 +161,13 @@ class SecurityTests(unittest.TestCase):
         result=subprocess.run(['openssl','pkeyutl','-verify','-pubin','-inkey',str(root/'xray-update-public-key.pem'),
             '-rawin','-in',str(root/'xray-trusted-catalog'),'-sigfile',str(root/'xray-trusted-catalog.sig')],capture_output=True)
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual((root/'xray-update-public-key.pem').read_bytes(),(ROOT/'vps/update-public-key.pem').read_bytes())
+        catalog_key = root / 'xray-update-public-key.pem'
+        # Catalog trust survives rotations of the Hub and OpenWrt panel keys.
+        self.assertEqual(
+            hashlib.sha256(catalog_key.read_bytes()).hexdigest(),
+            'bd6259df2cc1ae12261ac4e8e43e2da9ee59800ab0a8d41445df95ee8902d91e',
+            'Xray catalog signing key changed; review its trust rotation separately',
+        )
 
     def test_signed_worker_rechecks_signature_and_restores_current_safe_snapshot(self):
         original_run=subprocess.run

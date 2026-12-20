@@ -20,6 +20,10 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("openwrt_package", ROOT / "scripts/openwrt_package.py")
 p = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(p)
+vm_spec = importlib.util.spec_from_file_location("openwrt_vm", ROOT / "scripts/test-openwrt-package-vm.py")
+vm = importlib.util.module_from_spec(vm_spec)
+with mock.patch.dict(sys.modules, {"openwrt_package": p}):
+    vm_spec.loader.exec_module(vm)
 SH = shutil.which("sh") or str(Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Git/usr/bin/sh.exe")
 
 
@@ -34,10 +38,115 @@ class PackageTests(unittest.TestCase):
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(json.dumps(releases).encode())):
             self.assertEqual(p.previous_published_package('125','9','24.10','.ipk'),('v125-r3',filename))
 
+    def test_r9_uses_immutable_v201_8_assets_for_all_package_series(self):
+        for release, series, suffix in [
+            ('23.05.6', '23.05', 'all.ipk'),
+            ('24.10.8', '24.10', 'all.ipk'),
+            ('25.12.6', '25.12', 'noarch.apk'),
+        ]:
+            with self.subTest(release=release):
+                filename = f'{p.PACKAGE}_201-r8_openwrt-{series}_{suffix}'
+                url = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v201-8/' + filename
+                asset = {'name': filename, 'browser_download_url': url, 'digest': 'sha256:' + 'a' * 64, 'size': 83000}
+                releases = [
+                    {'tag_name': 'v201-r9', 'assets': [{'name': filename.replace('-r8_', '-r9_')}]},
+                    {'tag_name': 'v201-r7', 'assets': [{'name': filename.replace('-r8_', '-r7_')}]},
+                    {'tag_name': 'v201-8', 'assets': [asset]},
+                ]
+                replies = [io.BytesIO(json.dumps(x).encode()) for x in [releases, {'assets': [asset]}]]
+                extension = Path(filename).suffix
+                output = self.root / filename
+                with mock.patch.object(p, 'versions', return_value=('201', '9')), \
+                        mock.patch.object(p.urllib.request, 'urlopen', side_effect=replies) as request, \
+                        mock.patch.object(p, 'download') as download:
+                    self.assertEqual(vm.upgrade_baseline(release, extension, output), (f'published release v201-8 ({filename})', 'a' * 64))
+                self.assertTrue(request.call_args.args[0].full_url.endswith('/releases/tags/v201-8'))
+                download.assert_called_once_with(url, output, 'a' * 64)
+
+    def test_legacy_baseline_does_not_relax_tag_or_digest_validation(self):
+        filename = f'{p.PACKAGE}_201-r8_openwrt-25.12_noarch.apk'
+        for invalid in ('v201-08', 'v201-9', 'v201-r0', 'v201-8/../v201-r9'):
+            with self.subTest(invalid=invalid), mock.patch.object(p.urllib.request, 'urlopen') as request:
+                with self.assertRaisesRegex(ValueError, 'invalid previous release identifier'):
+                    p.release_asset(invalid, filename)
+                request.assert_not_called()
+        url = 'https://github.com/Blackorange0110/luci-app-owrt-remote/releases/download/v201-8/' + filename
+        asset = {'name': filename, 'browser_download_url': url, 'digest': 'sha256:bad', 'size': 83000}
+        with mock.patch.object(p.urllib.request, 'urlopen',
+                               return_value=io.BytesIO(json.dumps({'assets': [asset]}).encode())):
+            with self.assertRaisesRegex(ValueError, 'no official SHA256'):
+                p.release_asset('v201-8', filename)
+
     def test_missing_predecessor_cannot_silently_skip_upgrade_validation(self):
         with mock.patch.object(p.urllib.request,'urlopen',return_value=io.BytesIO(b'[]')):
             with self.assertRaisesRegex(ValueError,'No published predecessor'):
                 p.previous_published_package('125','9','24.10','.ipk')
+
+    def test_tagged_baseline_only_for_v201_8_when_published_predecessor_is_absent(self):
+        target = self.root / "previous-release.ipk"
+        with mock.patch.object(p, "versions", return_value=("201", "8")), \
+                mock.patch.object(p, "previous_published_package",
+                                  side_effect=p.NoPublishedPredecessor("no older package")), \
+                mock.patch.object(vm, "build_v201_7_baseline", return_value=("v201-7", "a" * 64)) as build:
+            self.assertEqual(vm.upgrade_baseline("24.10.8", ".ipk", target), ("v201-7", "a" * 64))
+            build.assert_called_once_with("24.10.8", ".ipk", target)
+        for version, reason in [(("201", "9"), p.NoPublishedPredecessor("no older package")),
+                                (("201", "8"), ValueError("invalid Release list"))]:
+            with mock.patch.object(p, "versions", return_value=version), \
+                    mock.patch.object(p, "previous_published_package", side_effect=reason), \
+                    mock.patch.object(vm, "build_v201_7_baseline") as build:
+                with self.assertRaises(type(reason)):
+                    vm.upgrade_baseline("24.10.8", ".ipk", target)
+                build.assert_not_called()
+
+    def test_published_baseline_remains_preferred_and_requires_integrity(self):
+        target = self.root / "previous-release.apk"
+        with mock.patch.object(p, "versions", return_value=("201", "8")), \
+                mock.patch.object(p, "previous_published_package", return_value=("v201-r4", "older.apk")), \
+                mock.patch.object(p, "release_asset", return_value=("https://example.test/older.apk", "a" * 64)), \
+                mock.patch.object(p, "download", side_effect=ValueError("SDK SHA256 mismatch")) as download, \
+                mock.patch.object(vm, "build_v201_7_baseline") as build:
+            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                vm.upgrade_baseline("25.12.6", ".apk", target)
+            download.assert_called_once_with("https://example.test/older.apk", target, "a" * 64)
+            build.assert_not_called()
+
+    def test_vm_uses_official_archive_only_for_the_three_affected_release_feeds(self):
+        for release, config, update in [
+            ("23.05.6", "/etc/opkg/distfeeds.conf", "opkg update"),
+            ("24.10.8", "/etc/opkg/distfeeds.conf", "opkg update"),
+            ("25.12.6", "/etc/apk/repositories.d/distfeeds.list", "apk update"),
+        ]:
+            with self.subTest(release=release):
+                remote = mock.Mock()
+                vm.update_vm_feeds(remote, release, update.startswith("apk"))
+                self.assertEqual(remote.call_count, 2)
+                edit = remote.call_args_list[0].args[0]
+                self.assertIn(config, edit)
+                self.assertIn(p.DOWNLOADS + release + "/", edit)
+                self.assertIn(p.ARCHIVE_DOWNLOADS + release + "/", edit)
+                self.assertNotIn("check_signature", edit)
+                self.assertNotIn("--allow-untrusted", edit)
+                self.assertEqual(remote.call_args_list[1], mock.call(update, timeout=300))
+
+    def test_vm_keeps_normal_update_and_fails_if_native_verification_fails(self):
+        class FailedVerification(Exception):
+            pass
+
+        for release, expected_calls in [("23.05.6", 2), ("23.05.7", 1)]:
+            remote = mock.Mock(side_effect=[None] * (expected_calls - 1) + [FailedVerification()])
+            with self.assertRaises(FailedVerification):
+                vm.update_vm_feeds(remote, release, False)
+            self.assertEqual(remote.call_count, expected_calls)
+            self.assertEqual(remote.call_args, mock.call("opkg update", timeout=300))
+
+    def test_tagged_baseline_rejects_moved_tag_before_build(self):
+        with mock.patch.object(vm.subprocess, "run") as run, \
+                mock.patch.object(vm.subprocess, "check_output", return_value="b" * 40):
+            with self.assertRaisesRegex(ValueError, "pinned commit"):
+                vm.build_v201_7_baseline("24.10.8", ".ipk", self.root / "previous-release.ipk")
+            run.assert_called_once_with(["git", "fetch", "--no-tags", "origin", "refs/tags/v201-7"],
+                                        cwd=p.ROOT, check=True)
 
     def test_first_new_version_upgrades_from_previous_published_version(self):
         old=p.PACKAGE+'_125-r9_openwrt-24.10_all.ipk'
@@ -92,6 +201,112 @@ class PackageTests(unittest.TestCase):
         index='<a href="openwrt-sdk-test.Linux-x86_64.tar.xz">SDK</a>'
         with mock.patch.object(p,'get_text',side_effect=[index,'invalid checksum file']):
             with self.assertRaises(ValueError):p.sdk_metadata('https://downloads.openwrt.org/releases/')
+
+    def test_missing_primary_metadata_uses_official_archive_for_same_target(self):
+        target = "25.12.6/targets/x86/generic/"
+        primary, archive = p.DOWNLOADS + target, p.ARCHIVE_DOWNLOADS + target
+        name = "openwrt-sdk-test.Linux-x86_64.tar.zst"
+        digest = "a" * 64
+        index = f'<a href="{name}">SDK</a>'
+        for unavailable in (TimeoutError("timeout"),
+                            p.urllib.error.HTTPError(primary, 503, "unavailable", {}, None),
+                            "<html>incomplete index</html>"):
+            with self.subTest(unavailable=unavailable), mock.patch.object(
+                p, "get_text", side_effect=[unavailable, index, f"{digest} *{name}"]
+            ) as get:
+                self.assertEqual(p.sdk_source(target), (name, digest, (archive,)))
+                self.assertEqual(get.mock_calls, [mock.call(primary), mock.call(archive),
+                                                  mock.call(archive + "sha256sums")])
+
+    def test_ambiguous_primary_metadata_never_defers_to_archive(self):
+        target = "25.12.6/targets/x86/generic/"
+        name = "openwrt-sdk-test.Linux-x86_64.tar.zst"
+        index = f'<a href="{name}">SDK</a>'
+        sums = ("a" * 64) + f" *{name}\n" + ("b" * 64) + f" *{name}\n"
+        with mock.patch.object(p, "get_text", side_effect=[index, sums]) as get:
+            with self.assertRaisesRegex(ValueError, "ambiguous SHA256"):
+                p.sdk_source(target)
+            self.assertEqual(get.call_count, 2)
+
+    def test_archive_download_uses_primary_digest_and_rejects_bad_bytes(self):
+        name = "sdk.tar.zst"
+        contents = b"example SDK bytes"
+        expected = p.hashlib.sha256(contents).hexdigest()
+        bases = (p.DOWNLOADS, p.ARCHIVE_DOWNLOADS)
+        destination = self.root / name
+        for arc_bytes in (b"incorrect SDK", contents):
+            for failure in ("timeout", "503", "incomplete"):
+                with self.subTest(archive=arc_bytes, failure=failure):
+                    def open_url(request, **kwargs):
+                        if request.full_url == p.ARCHIVE_DOWNLOADS + name:
+                            # Failed partial content from the primary is not carried to the mirror.
+                            self.assertIsNone(request.get_header("Range"))
+                            return io.BytesIO(arc_bytes)
+                        if failure == "timeout":
+                            raise TimeoutError("primary timed out")
+                        if failure == "503":
+                            raise p.urllib.error.HTTPError(request.full_url, 503, "unavailable", {}, None)
+                        response = io.BytesIO(b"short")
+                        response.headers = {"Content-Length": "50"}
+                        return response
+
+                    with mock.patch.object(p.urllib.request, "urlopen", side_effect=open_url) as network, \
+                            mock.patch.object(p.time, "sleep"):
+                        if arc_bytes != contents:
+                            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                                p.download_sdk(bases, name, destination, expected)
+                            self.assertFalse(destination.exists())
+                        else:
+                            url = p.download_sdk(bases, name, destination, expected)
+                            self.assertEqual(url, p.ARCHIVE_DOWNLOADS + name)
+                            self.assertEqual(destination.read_bytes(), contents)
+                            destination.unlink()
+                        urls = [call.args[0].full_url for call in network.call_args_list]
+                        self.assertEqual(urls[:3], [p.DOWNLOADS + name] * 3)
+                        self.assertLessEqual(len(urls), 6)
+                    self.assertFalse(destination.with_name(name + ".partial").exists())
+
+    def test_corrupt_primary_sdk_does_not_attempt_archive(self):
+        name = "sdk.tar.zst"
+        destination = self.root / name
+        with mock.patch.object(p.urllib.request, "urlopen",
+                               side_effect=lambda *a, **k: io.BytesIO(b"invalid")) as network, \
+                mock.patch.object(p.time, "sleep"):
+            with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
+                p.download_sdk((p.DOWNLOADS, p.ARCHIVE_DOWNLOADS), name, destination, "a" * 64)
+        self.assertEqual([call.args[0].full_url for call in network.call_args_list], [p.DOWNLOADS + name] * 3)
+        self.assertFalse(destination.exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "the SDK build requires Linux")
+    def test_build_writes_verified_sdk_url_and_sums_to_release_report(self):
+        target = "24.10.8/targets/x86/generic/"
+        bases = (p.DOWNLOADS + target, p.ARCHIVE_DOWNLOADS + target)
+        name = "openwrt-sdk-test.Linux-x86_64.tar.zst"
+        sdk_digest = "a" * 64
+        package_digest = "b" * 64
+        args = p.argparse.Namespace(release="24.10.8", target="x86", subtarget="generic",
+                                    arch="x86", output=str(self.root), jobs=1,
+                                    signing_key=None, upgrade_fixture=False)
+
+        def tool_run(command, **kwargs):
+            if command[0] == "tar":
+                folder = Path(command[-1]) / "openwrt-sdk-fixture/bin/packages"
+                folder.mkdir(parents=True)
+                (folder / f"{p.PACKAGE}_201-r8_all.ipk").write_bytes(b"fixture package")
+
+        with mock.patch.object(p, "sdk_source", return_value=(name, sdk_digest, bases)), \
+                mock.patch.object(p, "download_sdk", return_value=bases[1] + name) as download, \
+                mock.patch.object(p.subprocess, "run", side_effect=tool_run), \
+                mock.patch.object(p, "prepare"), \
+                mock.patch.object(p, "verify_package", return_value={"sha256": package_digest}):
+            p.build(args)
+
+        report = json.loads((self.root / "report-24.10-x86.json").read_text())
+        self.assertEqual(report["sdk"], {"url": bases[1] + name, "sha256": sdk_digest})
+        self.assertEqual(download.call_args.args[3], sdk_digest)
+        asset = report["package_asset"]["file"]
+        self.assertEqual((self.root / asset).read_bytes(), b"fixture package")
+        self.assertEqual((self.root / "SHA256SUMS").read_text(), f"{package_digest}  {asset}\n")
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="owrt-package-tests-")

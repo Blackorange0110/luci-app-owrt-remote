@@ -1,7 +1,7 @@
 OWRT_ROUTER_UPDATE 1
 version 201
 release 9
-de1dc01b91a46fbcd8a3108023c6cc3b9e7014d72ce376a8025a0f7c9b8356db 0755 usr/sbin/owrt-remote
+8fa4c96a22bd50a2650fc3c30ea43f6ffabd37093aaa7a8e6467da06a592692e 0755 usr/sbin/owrt-remote
 ed6f794eb93b40470f6d37fee8f62a4f8e67c1c5f74430ffa774619d8b54993d 0644 usr/lib/owrt-remote/wan.sh
 06496feb8e053359c97c9c51335bbdea6284bbfd543dbe7d47d0cd49756a1a79 0644 usr/lib/owrt-remote/control.sh
 9b44b3a5c1d39af78c07252acd6f96ad603020e0fa9d89348776e9ce9e80356a 0644 usr/lib/owrt-remote/apply-config.sh
@@ -24,7 +24,7 @@ afc1a23dc75ada68c0f6602a94585351b324c76d40b4a8d2c62bcd508dfdb2b1 0644 usr/lib/ow
 b90ab36f1992c797ede879c9ef197998a3a6ba3ba44f1b06829c02026acd4ce3 0644 usr/lib/owrt-remote/mesh_and_mac.sh
 1372e6cddcc4e46d3f3d3bea46c62a71689e9a5d5276bc95b542c8fc83a9816b 0644 usr/lib/owrt-remote/integrations/podkop.sh
 c37478c9d7174e39edecfffdabdfed321e4140f7c93a2f2c2b251e11ef09ed13 0644 usr/lib/owrt-remote/integrations/tailscale.sh
-b8791264a0c8cf5e40f05a1af54a2557691625c76fabb9d9a323288c666600de 0755 etc/init.d/owrt-remote
+d1b2a7fd40725cb30e1f2de30f93b7c1e1a5357a0dc995497740d3edab3a4f0c 0755 etc/init.d/owrt-remote
 b44a7b824e983d806c020c5e9a306f8dfb25bca2aa8fe06fae76039c5f3490ca 0755 etc/init.d/owrt-remote-migration
 442817a3b6e13d0c9ae3114d2dee06005aeb936ada46fe7fac1c2f2eb3f4bb90 0755 etc/hotplug.d/iface/99-owrt-remote
 31c4224f186df88cc6629fb1240428ad8e56250dfcdd831c03b9dc09a0fb5b17 0644 lib/upgrade/keep.d/owrt-remote

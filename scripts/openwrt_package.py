@@ -6,6 +6,7 @@ import argparse
 import gzip
 import hashlib
 from html.parser import HTMLParser
+from http.client import IncompleteRead
 import io
 import json
 import os
@@ -13,6 +14,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shlex
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -27,12 +29,30 @@ ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "luci-app-owrt-remote"
 RECIPE = ROOT / "package" / PACKAGE
 DOWNLOADS = "https://downloads.openwrt.org/releases/"
+ARCHIVE_DOWNLOADS = "https://archive.openwrt.org/releases/"
+TRANSIENT_HTTP = {429, 500, 502, 503, 504}
 EXECUTABLES = {
     "usr/sbin/owrt-remote", "www/cgi-bin/owrt-remote",
     "etc/init.d/owrt-remote",
     "etc/init.d/owrt-remote-migration",
     "etc/hotplug.d/iface/99-owrt-remote",
 }
+
+
+class MissingSDK(ValueError):
+    """The index response did not contain an SDK link."""
+
+
+class IncompleteSDKDownload(OSError):
+    """The archive ended before the declared size."""
+
+
+def source_unavailable(error, *, allow_missing=False):
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in TRANSIENT_HTTP or (allow_missing and error.code == 404)
+    if isinstance(error, urllib.error.URLError):
+        return not isinstance(error.reason, ssl.SSLError)
+    return isinstance(error, (TimeoutError, ConnectionError, IncompleteRead, IncompleteSDKDownload))
 
 
 class Links(HTMLParser):
@@ -53,9 +73,9 @@ def get_text(url):
             with urllib.request.urlopen(request, timeout=45) as response:
                 data = response.read(4 * 1024 * 1024 + 1)
             break
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
-            if isinstance(error,urllib.error.HTTPError) and error.code not in {429,500,502,503,504}:raise
-            if attempt==3:raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+            if attempt == 3 or not source_unavailable(error):
+                raise
             print('Retrying official SDK metadata: '+url,flush=True)
             time.sleep(2**attempt)
     if len(data) > 4 * 1024 * 1024:
@@ -75,11 +95,21 @@ def release_tag():
     return 'v' + version + (('-r' + revision) if revision != '1' else '')
 
 
+def parse_published_package_tag(tag):
+    """Parse canonical tags and the existing immutable v201-8 package tag."""
+    if tag == 'v201-8':
+        return 201, 8
+    match = re.fullmatch(r'v([0-9]+)(?:-r([1-9][0-9]*))?', tag)
+    if not match:
+        return None
+    return int(match[1]), int(match[2] or 1)
+
+
 def release_asset(tag, filename):
     """Resolve the official prior package even if its SHA256SUMS was removed."""
     repository = 'https://github.com/Blackorange0110/luci-app-owrt-remote'
     api = 'https://api.github.com/repos/Blackorange0110/luci-app-owrt-remote/releases/tags/'
-    if not re.fullmatch(r'v[0-9]+(?:-r[0-9]+)?', tag) or not re.fullmatch(r'[A-Za-z0-9_.+-]+', filename):
+    if parse_published_package_tag(tag) is None or not re.fullmatch(r'[A-Za-z0-9_.+-]+', filename):
         raise ValueError('invalid previous release identifier')
     headers = {'User-Agent': 'OpenWrt-Remote-package-builder', 'Accept': 'application/vnd.github+json'}
     token = os.environ.get('GITHUB_TOKEN')
@@ -102,6 +132,10 @@ def release_asset(tag, filename):
     return expected_url, digest.removeprefix('sha256:')
 
 
+class NoPublishedPredecessor(ValueError):
+    """The release listing contains no matching earlier package."""
+
+
 def previous_published_package(version, revision, series, extension):
     """Find an existing published predecessor, allowing skipped local revisions."""
     headers={'User-Agent':'OpenWrt-Remote-package-builder','Accept':'application/vnd.github+json'}
@@ -115,15 +149,15 @@ def previous_published_package(version, revision, series, extension):
         releases=json.loads(data)
         if not isinstance(releases,list):raise ValueError('invalid Release list')
         for release in releases:
-            match=re.fullmatch(r'v([0-9]+)(?:-r([1-9][0-9]*))?',release.get('tag_name',''))
-            if not match or release.get('draft') or release.get('prerelease'):continue
-            old_version,number=int(match[1]),int(match[2] or 1)
+            parsed = parse_published_package_tag(release.get('tag_name', ''))
+            if parsed is None or release.get('draft') or release.get('prerelease'):continue
+            old_version, number = parsed
             if (old_version,number)>=(int(version),int(revision)):continue
             name=f'{PACKAGE}_{old_version}-r{number}_openwrt-{series}_{"noarch" if extension==".apk" else "all"}{extension}'
             if any(asset.get('name')==name for asset in release.get('assets',[])):
                 candidates.append((old_version,number,release['tag_name'],name))
         if len(releases)<100:break
-    if not candidates:raise ValueError('No published predecessor package for this series')
+    if not candidates:raise NoPublishedPredecessor('No published predecessor package for this series')
     _,_,tag,name=max(candidates)
     return tag,name
 
@@ -155,6 +189,8 @@ def latest_release(series, html):
 def sdk_name(html):
     names = sorted({link for link in Links(html).links if re.fullmatch(
         r"openwrt-sdk-[A-Za-z0-9_.+-]+Linux-x86_64\.tar\.(?:xz|zst)", link)})
+    if not names:
+        raise MissingSDK("expected exactly one official Linux x86_64 SDK; found []")
     if len(names) != 1:
         raise ValueError("expected exactly one official Linux x86_64 SDK; found " + str(names))
     return names[0]
@@ -187,8 +223,8 @@ def sdk_metadata(base):
     name = sdk_name(index)
     try:
         return name, checksum(get_text(base + 'sha256sums'), name)
-    except urllib.error.HTTPError as error:
-        if error.code not in {429, 500, 502, 503, 504}:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+        if not source_unavailable(error):
             raise
     values = []
     for row in re.findall(r'<tr\b[^>]*>.*?</tr>', index, re.S | re.I):
@@ -257,7 +293,7 @@ def download(url, path, expected):
                             print(f"Download progress: {path.name}: {size / 1024 ** 2:.1f} MiB; elapsed={now - started:.0f}s", flush=True)
                             progress = now
                 if total is not None and size != total:
-                    raise OSError("incomplete SDK download")
+                    raise IncompleteSDKDownload("incomplete SDK download")
             if digest.hexdigest() != expected:
                 raise ValueError("SDK SHA256 mismatch: " + url)
             partial.replace(path)
@@ -272,6 +308,37 @@ def download(url, path, expected):
                 raise
             print(f"Download retry: {path.name}: {type(error).__name__}: {error}", flush=True)
             time.sleep(2)
+
+
+def sdk_source(target_path):
+    """Resolve the SDK on the official archive only if the primary is unavailable."""
+    primary = DOWNLOADS + target_path
+    mirror = ARCHIVE_DOWNLOADS + target_path
+    try:
+        name, expected = sdk_metadata(primary)
+    except (MissingSDK, urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead) as error:
+        if not isinstance(error, MissingSDK) and not source_unavailable(error, allow_missing=True):
+            raise
+        print(f"Primary SDK metadata unavailable ({error}); using official OpenWrt archive", flush=True)
+        name, expected = sdk_metadata(mirror)
+        return name, expected, (mirror,)
+    return name, expected, (primary, mirror)
+
+
+def download_sdk(bases, name, path, expected):
+    for i, base in enumerate(bases):
+        url = base + name
+        print("Downloading verified SDK: " + url, flush=True)
+        try:
+            download(url, path, expected)
+            return url
+        except (urllib.error.URLError, TimeoutError, ConnectionError, IncompleteRead,
+                IncompleteSDKDownload) as error:
+            if i + 1 == len(bases) or not source_unavailable(error, allow_missing=True):
+                raise
+            # Keep the original name and digest; never use the mirror to
+            # reinterpret metadata or override a failed integrity check.
+            print(f"Primary SDK download unavailable ({error}); using official OpenWrt archive", flush=True)
 
 
 def unpack_image(source, destination):
@@ -558,8 +625,7 @@ def build(args):
     if any(data.startswith(b"\x7fELF") for data, _ in payload().values()):
         raise ValueError("noarch script-only build cannot contain ELF binaries")
     series = ".".join(args.release.split(".")[:2])
-    base = DOWNLOADS + f"{args.release}/targets/{args.target}/{args.subtarget}/"
-    name, expected = sdk_metadata(base)
+    name, expected, bases = sdk_source(f"{args.release}/targets/{args.target}/{args.subtarget}/")
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="owrt-package-") as folder:
@@ -567,8 +633,7 @@ def build(args):
         cache = os.environ.get("OPENWRT_SDK_CACHE")
         archive = (Path(cache).expanduser() if cache else work) / name
         archive.parent.mkdir(parents=True, exist_ok=True)
-        print("Downloading verified SDK: " + base + name, flush=True)
-        download(base + name, archive, expected)
+        sdk_url = download_sdk(bases, name, archive, expected)
         subprocess.run(["tar", "-xf", str(archive), "-C", str(work)], check=True)
         directories = list(work.glob("openwrt-sdk-*/"))
         if len(directories) != 1:
@@ -614,7 +679,7 @@ def build(args):
         report = {"package": PACKAGE, "version": version, "package_release": release,
                   "source_commit": os.environ.get("GITHUB_SHA"),
                   "openwrt": args.release, "series": series, "target": f"{args.target}/{args.subtarget}",
-                  "architecture_test": args.arch, "sdk": {"url": base + name, "sha256": expected},
+                  "architecture_test": args.arch, "sdk": {"url": sdk_url, "sha256": expected},
                   "package_asset": verified, "signed": bool(signing_key)}
         (output / f"report-{series}-{args.arch}.json").write_text(json.dumps(report, indent=2) + "\n")
         (output / "SHA256SUMS").write_text(f"{verified['sha256']}  {dest.name}\n")

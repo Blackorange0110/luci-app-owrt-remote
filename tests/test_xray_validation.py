@@ -71,6 +71,18 @@ printf 'Configuration OK.\n'
         self.assertEqual(self.target.read_bytes(), self.directory.joinpath("original.json").read_bytes())
         self.assert_no_candidate()
 
+    def test_local_luci_target_updates_only_admin_redirect_and_rule(self):
+        self.prepare(admin_host="127.0.0.1", admin_port="80")
+        result = self.run_shell("""
+effective_admin_port() { printf 8080; }
+render_client_config
+""")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        out = {item["tag"]: item["settings"] for item in json.loads(self.target.read_text())["outbounds"]}
+        self.assertEqual(out["router-admin"]["redirect"], "127.0.0.1:8080")
+        self.assertEqual(out["router-admin"]["finalRules"], [{"action":"allow","network":"tcp","port":8080}])
+        self.assertEqual(out["router-ssh"]["redirect"], "127.0.0.1:22")
+
     def test_success_only_installs_exact_bytes_that_passed_xray(self):
         self.prepare(vps_port="08443", admin_port="00080", ssh_port="00022")
         result = self.run_shell("render_client_config")
@@ -192,26 +204,37 @@ render_client_config --preview
         self.assertFalse(value['streamSettings']['tlsSettings']['allowInsecure'])
         self.assertEqual(value['streamSettings']['sockopt']['interface'],'eth-fixture')
 
-    def test_protected_bridge_uses_working_copy_without_download_or_rerender(self):
-        self.prepare(enabled='1')
-        binary=self.directory/'xray'
-        binary.write_text('''#!/bin/sh
-[ "$1" != help ] || exit 0
-printf '%s\\n' "$@" >"$TEST_ROOT/executed"
-''',newline='\n')
-        helper=self.directory/'working-profile.sh'
-        helper.write_text('#!/bin/sh\nprintf "%s\\n" "$TEST_ROOT/current.json"\n',newline='\n')
-        result=self.run_shell(r'''
+    def test_retired_bridge_cannot_bypass_fresh_luci_route(self):
+        # The v125 migration worker was retired in v126. A stale working
+        # profile must not bypass the new redirect or candidate validation.
+        self.prepare(enabled='1', admin_port='80')
+        binary = self.directory / 'xray'
+        validation = binary.read_text()
+        binary.write_text(validation.replace('#!/bin/sh', """#!/bin/sh
+case "$1" in
+    help) exit 0 ;;
+    -config) printf '%s' "$2" >"$TEST_ROOT/executed"; exit 0 ;;
+esac"""))
+        helper = self.directory / 'working-profile.sh'
+        helper.write_text('#!/bin/sh\ntouch "$TEST_ROOT/obsolete"\necho "$TEST_ROOT/current.json"\n')
+        helper.chmod(0o755)
+        result = self.run_shell("""
 wait_for_selected_wan() { return 0; }
 xray_control_stopped() { return 1; }
-ensure_xray_available_with_retry() { echo unexpected-download >&2; return 99; }
-render_client_config() { echo unexpected-render >&2; return 98; }
+ensure_xray_available_with_retry() { return 0; }
+effective_admin_port() {
+    [ "$1" = 3 ] || return 1
+    echo 8080
+}
 run_xray
-''',OWRT_REMOTE_MIGRATION_HELPER=helper.as_posix())
-        self.assertEqual(result.returncode,0,result.stderr)
-        self.assertNotIn('unexpected-',result.stderr)
-        self.assertEqual((self.directory/'executed').read_text().splitlines(),['-config',self.target.as_posix()])
-        self.assertEqual(self.target.read_bytes(),(self.directory/'original.json').read_bytes())
+""", OWRT_REMOTE_MIGRATION_HELPER=helper.as_posix())
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.directory / 'obsolete').exists())
+        self.assertEqual((self.directory / 'executed').read_text(), self.target.as_posix())
+        self.assertEqual(self.target.read_bytes(), (self.directory / 'tested.json').read_bytes())
+        config = json.loads(self.target.read_text())
+        admin = next(x for x in config['outbounds'] if x['tag'] == 'router-admin')
+        self.assertEqual(admin['settings']['redirect'], '127.0.0.1:8080')
 
     @unittest.skipUnless(os.environ.get("OWRT_TEST_XRAY_BIN"), "Set OWRT_TEST_XRAY_BIN to exercise real Xray")
     def test_real_xray_accepts_candidate_and_rejects_flow_without_replacing(self):

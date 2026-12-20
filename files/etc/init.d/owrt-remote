@@ -52,6 +52,72 @@ stop_xray_processes() {
 	done
 }
 
+# A second procd instance inherits the live LuCI handlers, auth and limits.
+# Never copy listeners, TLS options, or flags that disable ubus authentication.
+luci_instance() {
+	local arg skip http redirect
+	set -- /usr/sbin/uhttpd -f -p 127.0.0.1:8080
+	skip='' http='' redirect=''
+	while IFS= read -r -d '' arg; do
+		case "$skip" in
+			drop) skip=''; continue ;;
+			port)
+				case "$arg" in 80|0.0.0.0:80|127.0.0.1:80) http=1 ;; esac
+				skip=''; continue ;;
+			keep) set -- "$@" "$arg"; skip=''; continue ;;
+		esac
+		case "$arg" in
+			/usr/sbin/uhttpd|-f) ;;
+			-p) skip=port ;;
+			-s|-C|-K) skip=drop ;;
+			-q) redirect=1 ;;
+			-h|-r|-c|-x|-l|-L|-o|-O|-u|-U|-t|-T|-k|-A|-E|-n|-N|-y|-i|-I|-H)
+				set -- "$@" "$arg"; skip=keep ;;
+			-S|-D|-R|-X) set -- "$@" "$arg" ;;
+			*) return 1 ;;
+		esac
+	done
+	[ "$http:$redirect:$skip" = '1:1:' ] || return 1
+	procd_open_instance luci
+	procd_set_param command "$@"
+	procd_set_param pidfile /var/run/owrt-remote-luci.pid
+	procd_set_param respawn 3600 5 3
+	procd_close_instance
+}
+
+start_luci_loopback() {
+	local pid
+	case "$(uci_get admin_host 127.0.0.1):$(uci_get admin_port 80)" in
+		127.0.0.1:80|localhost:80) ;;
+		*) return 0 ;;
+	esac
+	case "$(uci -q get uhttpd.main.redirect_https)" in 1|on|yes|true|enabled) ;; *) return 0 ;; esac
+	# Respect reservations even if the configured instance is currently down.
+	if uci -q show uhttpd | grep -E '\.listen_https?=' | grep -Eq "(=|[[:space:]:'])8080('|[[:space:]]|$)"; then
+		logger -t owrt-remote 'Port 8080 reserved by uhttpd; not starting a duplicate'
+		return 0
+	fi
+	local table
+	for table in /proc/net/tcp /proc/net/tcp6; do
+		[ -r "$table" ] || continue
+		if awk '$2 ~ /:1F90$/ && $4 == "0A" { found=1 } END { exit !found }' "$table"; then
+			# Re-register our own live instance on repeated procd start.
+			# Omitting it from the new service definition would stop it.
+			if /usr/sbin/owrt-remote luci-listener-ready >/dev/null 2>&1; then
+				break
+			fi
+			logger -t owrt-remote 'Port 8080 in use; keeping configured admin target'
+			return 0
+		fi
+	done
+	for pid in $(pidof uhttpd 2>/dev/null); do
+		[ "$(readlink /proc/$pid/exe)" = /usr/sbin/uhttpd ] || continue
+		if luci_instance <"/proc/$pid/cmdline"; then return 0; fi
+	done
+	logger -t owrt-remote 'No compatible HTTPS-redirecting uhttpd on port 80; keeping configured admin target'
+	return 0
+}
+
 start_service() {
 	mkdir -p /var/lock /var/run /tmp/owrt-xray
 	# v126 has no transition worker. Retire only the old service instance.
@@ -74,6 +140,7 @@ start_service() {
 	if [ -n "$(uci_get vps_host '')" ] || [ -n "$(uci_get hub_url '')" ]; then
 		# A remote Xray stop must survive service reloads without stopping Heartbeat.
 		if [ ! -e /etc/owrt-remote/control/stopped ] && [ -n "$(uci_get vps_host '')" ]; then
+			start_luci_loopback
 			procd_open_instance xray
 			procd_set_param command /usr/sbin/owrt-remote run
 			procd_set_param env OWRT_REMOTE_SERVICE_LOG=1
@@ -122,5 +189,5 @@ stop_service() {
 }
 
 service_triggers() {
-	procd_add_reload_trigger owrtremote
+	procd_add_reload_trigger owrtremote uhttpd
 }
