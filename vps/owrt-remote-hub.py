@@ -9179,10 +9179,60 @@ function initHubSidebar() {
         <button type="button" class="btn" id="fwStep3Btn" disabled style="background:#dc2626;color:#fff;border-color:#dc2626;">3. Прошить роутер (sysupgrade)</button>
         <span id="fwStep3Status" style="opacity:.9;"></span>
       </div>
+      <div id="fwProgressPanel" hidden style="padding:10px 12px;border-radius:8px;background:rgba(56,189,248,.07);border:1px solid rgba(56,189,248,.3);display:grid;gap:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <strong id="fwProgressTitle" style="color:#e0f2fe;">Подготовка…</strong>
+          <span id="fwProgressTimer" style="font-variant-numeric:tabular-nums;font-weight:700;color:#38bdf8;">00:00</span>
+        </div>
+        <div style="height:8px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;">
+          <div id="fwProgressBar" style="height:100%;width:10%;background:#38bdf8;transition:width .35s ease,background-color .25s ease;"></div>
+        </div>
+        <div id="fwProgressLog" style="max-height:110px;overflow:auto;font-size:12px;opacity:.88;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;"></div>
+      </div>
       <div id="fwJobsBox" style="opacity:.85;">Загрузка истории прошивок…</div>
     </div>`, triggerBtn, 'firmware-upgrade');
 
     let stagedJobId = 0;
+    let timerHandle = null;
+    let pollHandle = null;
+    let timerStart = 0;
+    const pPanel = document.getElementById('fwProgressPanel');
+    const pTitle = document.getElementById('fwProgressTitle');
+    const pTimer = document.getElementById('fwProgressTimer');
+    const pBar = document.getElementById('fwProgressBar');
+    const pLog = document.getElementById('fwProgressLog');
+    const fmtElapsed = ms => {
+      const s = Math.max(0, Math.floor(ms / 1000));
+      return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+    };
+    const appendLog = msg => {
+      if (!pLog) return;
+      const line = document.createElement('div');
+      line.textContent = `[${fmtElapsed(Date.now() - timerStart)}] ${msg}`;
+      pLog.appendChild(line);
+      pLog.scrollTop = pLog.scrollHeight;
+    };
+    const startProgress = (title, pct = 15) => {
+      if (timerHandle) clearInterval(timerHandle);
+      if (pollHandle) clearInterval(pollHandle);
+      timerStart = Date.now();
+      if (pPanel) pPanel.hidden = false;
+      if (pTitle) pTitle.textContent = title;
+      if (pTimer) pTimer.textContent = '00:00';
+      if (pBar) { pBar.style.width = pct + '%'; pBar.style.backgroundColor = '#38bdf8'; }
+      if (pLog) pLog.innerHTML = '';
+      appendLog(title);
+      timerHandle = setInterval(() => {
+        if (pTimer) pTimer.textContent = fmtElapsed(Date.now() - timerStart);
+      }, 1000);
+    };
+    const finishProgress = (ok, title, pct = 100) => {
+      if (timerHandle) { clearInterval(timerHandle); timerHandle = null; }
+      if (pTitle) pTitle.textContent = title;
+      if (pBar) { pBar.style.width = pct + '%'; pBar.style.backgroundColor = ok ? '#22c55e' : '#ef4444'; }
+      appendLog(title);
+    };
+
     const jobsBox = document.getElementById('fwJobsBox');
     const loadJobs = async () => {
       try {
@@ -9199,7 +9249,8 @@ function initHubSidebar() {
     const s1St = document.getElementById('fwStep1Status');
     const pfBox = document.getElementById('fwPreflightBox');
     s1Btn?.addEventListener('click', async () => {
-      s1Btn.disabled = true; s1St.textContent = 'Выполняется preflight и бэкап…';
+      s1Btn.disabled = true; s1St.textContent = 'Выполняется…';
+      startProgress('Шаг 1/3: проверка preflight и создание резервной копии на VPS…', 30);
       try {
         const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/preflight', {
           method: 'POST', headers: {'Content-Type':'application/json'},
@@ -9207,8 +9258,17 @@ function initHubSidebar() {
         }).then(x => x.json());
         pfBox.hidden = false;
         pfBox.textContent = JSON.stringify(res, null, 2);
-        s1St.textContent = res.ok ? 'Preflight и бэкап OK' : ('Ошибка: ' + (res.error || 'см. отчёт'));
-      } catch (e) { s1St.textContent = 'Ошибка: ' + (e.message || e); }
+        if (res.ok) {
+          s1St.textContent = 'Preflight и бэкап OK';
+          finishProgress(true, 'Preflight пройден, резервная копия сохранена на VPS.', 100);
+        } else {
+          s1St.textContent = 'Ошибка: ' + (res.error || 'см. отчёт');
+          finishProgress(false, 'Ошибка preflight: ' + (res.error || 'см. отчёт'), 100);
+        }
+      } catch (e) {
+        s1St.textContent = 'Ошибка: ' + (e.message || e);
+        finishProgress(false, 'Сбой запроса preflight: ' + (e.message || e), 100);
+      }
       finally { s1Btn.disabled = false; }
     });
 
@@ -9219,15 +9279,19 @@ function initHubSidebar() {
       const urlVal = (document.getElementById('fwImageUrl')?.value || '').trim();
       const fileObj = document.getElementById('fwImageFile')?.files?.[0];
       if (!urlVal && !fileObj) { s2St.textContent = 'Укажите URL или выберите файл .bin'; return; }
-      s2Btn.disabled = true; s2St.textContent = 'Загрузка и проверка sysupgrade -T…';
+      s2Btn.disabled = true; s2St.textContent = 'Загрузка и проверка…';
+      startProgress('Шаг 2/3: загрузка образа, сверка SHA-256 и тест sysupgrade -T на роутере…', 45);
       try {
         let b64 = '', fname = '';
         if (fileObj) {
+          appendLog(`Чтение локального файла ${fileObj.name} (${Math.round(fileObj.size / 1024)} КБ)…`);
           const buf = await fileObj.arrayBuffer();
           const bytes = new Uint8Array(buf);
           let bin = '';
           for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
           b64 = btoa(bin); fname = fileObj.name;
+        } else {
+          appendLog('Скачивание образа по URL на VPS и передача на роутер…');
         }
         const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/stage', {
           method: 'POST', headers: {'Content-Type':'application/json'},
@@ -9241,11 +9305,16 @@ function initHubSidebar() {
           stagedJobId = res.job_id || 0;
           s2St.textContent = `Образ проверен (sysupgrade -T OK, sha256=${String(res.sha256 || '').slice(0, 12)}…)`;
           if (s3Btn) s3Btn.disabled = false;
+          finishProgress(true, 'Образ загружен на роутер и прошёл проверку sysupgrade -T.', 100);
         } else {
           s2St.textContent = 'Ошибка: ' + (res.error || 'проверка не пройдена');
+          finishProgress(false, 'Ошибка проверки образа: ' + (res.error || 'сбой'), 100);
         }
         loadJobs();
-      } catch (e) { s2St.textContent = 'Ошибка: ' + (e.message || e); }
+      } catch (e) {
+        s2St.textContent = 'Ошибка: ' + (e.message || e);
+        finishProgress(false, 'Сбой загрузки образа: ' + (e.message || e), 100);
+      }
       finally { s2Btn.disabled = false; }
     });
 
@@ -9253,15 +9322,48 @@ function initHubSidebar() {
     s3Btn?.addEventListener('click', async () => {
       if (!stagedJobId) { s3St.textContent = 'Сначала выполните шаг 2'; return; }
       if (!confirm(`Запустить прошивку sysupgrade на ${routerId}? Роутер перезагрузится.`)) return;
-      s3Btn.disabled = true; s3St.textContent = 'Отправка команды sysupgrade…';
+      s3Btn.disabled = true; s3St.textContent = 'Отправка команды…';
+      startProgress('Шаг 3/3: отправка команды sysupgrade на роутер…', 55);
       try {
         const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/flash', {
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({job_id: stagedJobId, keep_settings: Boolean(document.getElementById('fwKeepSettings')?.checked), confirm: true})
         }).then(x => x.json());
-        s3St.textContent = res.ok ? 'Sysupgrade запущен. Ожидаем возвращения роутера с новым boot_id…' : ('Ошибка: ' + (res.error || 'сбой'));
+        if (!res.ok) {
+          s3St.textContent = 'Ошибка: ' + (res.error || 'сбой');
+          finishProgress(false, 'Ошибка запуска sysupgrade: ' + (res.error || 'сбой'), 100);
+          s3Btn.disabled = false;
+          loadJobs();
+          return;
+        }
+        s3St.textContent = 'Прошивка запущена. Ожидание перезагрузки…';
+        if (pTitle) pTitle.textContent = 'Роутер прошивается и перезагружается… Ожидаем новый boot_id';
+        if (pBar) pBar.style.width = '75%';
+        appendLog('sysupgrade запущен; ожидаем возвращения роутера по heartbeat (до 5 мин)…');
         loadJobs();
-      } catch (e) { s3St.textContent = 'Ошибка: ' + (e.message || e); }
+        pollHandle = setInterval(async () => {
+          try {
+            const jRes = await fetch('/api/upgrade/jobs', {cache:'no-store'}).then(x => x.json());
+            const job = (jRes.items || []).find(j => j.id === stagedJobId);
+            if (!job) return;
+            if (job.state === 'VERIFIED') {
+              clearInterval(pollHandle); pollHandle = null;
+              s3St.textContent = 'Прошивка подтверждена!';
+              finishProgress(true, `Прошивка подтверждена! Новый boot_id: ${job.post_boot_id || 'OK'}`, 100);
+              loadJobs();
+            } else if (job.state === 'FAILED' || job.state === 'OFFLINE_TIMEOUT') {
+              clearInterval(pollHandle); pollHandle = null;
+              s3St.textContent = 'Ошибка: ' + (job.error || job.state);
+              finishProgress(false, `Прошивка не подтверждена (${job.state}): ${job.error || ''}`, 100);
+              loadJobs();
+            }
+          } catch (_) {}
+        }, 3000);
+      } catch (e) {
+        s3St.textContent = 'Ошибка: ' + (e.message || e);
+        finishProgress(false, 'Сбой отправки sysupgrade: ' + (e.message || e), 100);
+        s3Btn.disabled = false;
+      }
     });
   };
   document.addEventListener('click', event => {
