@@ -618,14 +618,29 @@ def totp_token(secret, counter, digits=TOTP_DIGITS):
     return str(value % (10**digits)).zfill(digits)
 
 
-def verify_totp(secret, code, ts=None, window=1, digits=TOTP_DIGITS, period=TOTP_PERIOD_SECONDS):
+_TOTP_USED_LOCK = threading.Lock()
+_TOTP_LAST_COUNTER = {}
+
+
+def verify_totp(secret, code, ts=None, window=1, digits=TOTP_DIGITS, period=TOTP_PERIOD_SECONDS, replay_key=None):
     clean_secret = normalize_totp_secret(secret)
     clean_code = re.sub(r"\s+", "", str(code or ""))
     if not clean_secret or not clean_code.isdigit():
         return False
     current_counter = int((ts or now_ts()) // max(1, int(period or TOTP_PERIOD_SECONDS)))
     for shift in range(-max(0, int(window)), max(0, int(window)) + 1):
-        if secrets.compare_digest(totp_token(clean_secret, current_counter + shift, digits=digits), clean_code):
+        counter = current_counter + shift
+        if secrets.compare_digest(totp_token(clean_secret, counter, digits=digits), clean_code):
+            if replay_key is not None:
+                key_id = hashlib.sha256(f"{replay_key}:{clean_secret}".encode("utf-8")).hexdigest()
+                with _TOTP_USED_LOCK:
+                    last = _TOTP_LAST_COUNTER.get(key_id)
+                    if last is not None and counter <= last:
+                        return False
+                    _TOTP_LAST_COUNTER[key_id] = counter
+                    if len(_TOTP_LAST_COUNTER) > 1024:
+                        for old_k in list(_TOTP_LAST_COUNTER.keys())[:256]:
+                            _TOTP_LAST_COUNTER.pop(old_k, None)
             return True
     return False
 
@@ -1650,7 +1665,7 @@ def verify_password_login(username, password, otp=""):
     else:
         totp = {}
     if totp.get("enabled"):
-        if not verify_totp(totp.get("secret", ""), otp):
+        if not verify_totp(totp.get("secret", ""), otp, replay_key="owner"):
             return False, "Неверный или пустой код 2FA. Введи 6-значный код из приложения.", auth, "password+totp"
         return True, "", profile, "password+totp"
     return True, "", profile, "password"
@@ -3219,6 +3234,56 @@ def captcha_code_markup(code):
     return "".join(f"<span>{html.escape(ch, quote=False)}</span>" for ch in str(code or ""))
 
 
+_CAPTCHA_USED_LOCK = threading.Lock()
+_CAPTCHA_USED_NONCES = {}
+_LOGIN_RATE_LOCK = threading.Lock()
+_LOGIN_FAIL_BUCKETS = {}
+LOGIN_RATE_WINDOW_SECONDS = 300
+LOGIN_RATE_MAX_FAILURES = 15
+
+
+def _consume_captcha_nonce(nonce, issued_ts):
+    now = now_ts()
+    with _CAPTCHA_USED_LOCK:
+        for k, exp in list(_CAPTCHA_USED_NONCES.items()):
+            if exp <= now:
+                _CAPTCHA_USED_NONCES.pop(k, None)
+        if nonce in _CAPTCHA_USED_NONCES:
+            return False
+        _CAPTCHA_USED_NONCES[nonce] = int(issued_ts) + CAPTCHA_TTL_SECONDS + 5
+        if len(_CAPTCHA_USED_NONCES) > 4096:
+            for old_k in list(_CAPTCHA_USED_NONCES.keys())[:1024]:
+                _CAPTCHA_USED_NONCES.pop(old_k, None)
+        return True
+
+
+def _login_rate_limited(client_ip):
+    ip = str(client_ip or "").strip() or "unknown"
+    now = now_ts()
+    with _LOGIN_RATE_LOCK:
+        bucket = [t for t in _LOGIN_FAIL_BUCKETS.get(ip, []) if now - t < LOGIN_RATE_WINDOW_SECONDS]
+        if bucket:
+            _LOGIN_FAIL_BUCKETS[ip] = bucket
+        else:
+            _LOGIN_FAIL_BUCKETS.pop(ip, None)
+        return len(bucket) >= LOGIN_RATE_MAX_FAILURES
+
+
+def _record_login_failure(client_ip):
+    ip = str(client_ip or "").strip() or "unknown"
+    now = now_ts()
+    with _LOGIN_RATE_LOCK:
+        bucket = [t for t in _LOGIN_FAIL_BUCKETS.get(ip, []) if now - t < LOGIN_RATE_WINDOW_SECONDS]
+        bucket.append(now)
+        _LOGIN_FAIL_BUCKETS[ip] = bucket
+
+
+def _clear_login_failures(client_ip):
+    ip = str(client_ip or "").strip() or "unknown"
+    with _LOGIN_RATE_LOCK:
+        _LOGIN_FAIL_BUCKETS.pop(ip, None)
+
+
 def verify_captcha(token, answer):
     try:
         raw = base64.urlsafe_b64decode((token or "").encode("ascii")).decode("utf-8")
@@ -3229,7 +3294,9 @@ def verify_captcha(token, answer):
             return False
         if now_ts() - int(issued) > CAPTCHA_TTL_SECONDS:
             return False
-        return secrets.compare_digest(str(answer or "").strip(), code)
+        if not secrets.compare_digest(str(answer or "").strip(), code):
+            return False
+        return _consume_captcha_nonce(nonce, int(issued))
     except Exception:
         return False
 
@@ -3635,9 +3702,11 @@ def connect(db_path=DB_PATH):
     the connection. Keep every DB operation inside this managed context.
     """
     ensure_state()
-    conn = sqlite3.connect(str(db_path))
+    conn = sqlite3.connect(str(db_path), timeout=30.0)
     try:
         conn.row_factory = sqlite3.Row
+        conn.execute("pragma busy_timeout=5000")
+        conn.execute("pragma foreign_keys=ON")
         with conn:
             yield conn
     finally:
@@ -3645,6 +3714,11 @@ def connect(db_path=DB_PATH):
 
 
 def init_db(conn):
+    try:
+        conn.execute("pragma journal_mode=WAL")
+        conn.execute("pragma synchronous=NORMAL")
+    except sqlite3.OperationalError:
+        pass
     # Retire the old router journal once; other Hub tables are retained.
     retired_journal = bool(conn.execute("select 1 from sqlite_master where type='table' and name='router_logs'").fetchone())
     if retired_journal:
@@ -5676,7 +5750,7 @@ def recv_exact(sock, size):
     return b"".join(chunks)
 
 
-def ws_read_frame(sock):
+def ws_read_frame(sock, max_bytes=1024 * 1024):
     head = recv_exact(sock, 2)
     first, second = head[0], head[1]
     opcode = first & 0x0F
@@ -5686,6 +5760,8 @@ def ws_read_frame(sock):
         length = struct.unpack("!H", recv_exact(sock, 2))[0]
     elif length == 127:
         length = struct.unpack("!Q", recv_exact(sock, 8))[0]
+    if length > max_bytes:
+        raise ValueError("websocket frame too large")
     mask = recv_exact(sock, 4) if masked else b""
     payload = recv_exact(sock, length) if length else b""
     if masked and payload:
@@ -20114,10 +20190,22 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def _trusted_proxy(self):
+        try:
+            peer = str(self.client_address[0] or "").strip()
+        except Exception:
+            peer = ""
+        trusted = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+        extra = os.environ.get("OWRT_REMOTE_TRUSTED_PROXIES", "")
+        if extra:
+            trusted.update(x.strip() for x in extra.split(",") if x.strip())
+        return peer in trusted
+
     def client_ip(self):
-        forwarded = self.headers.get("X-Forwarded-For", "")
-        if forwarded:
-            return forwarded.split(",", 1)[0].strip()
+        if self._trusted_proxy():
+            forwarded = self.headers.get("X-Forwarded-For", "")
+            if forwarded:
+                return forwarded.split(",", 1)[0].strip()
         try:
             return self.client_address[0]
         except Exception:
@@ -20375,11 +20463,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_bytes(401, login_html().encode("utf-8"), "text/html; charset=utf-8")
         return False
 
-    def read_body(self):
+    def read_body(self, max_bytes=4 * 1024 * 1024):
         if self.headers.get("Transfer-Encoding", "").lower() == "chunked":
             chunks = []
+            total = 0
             while True:
-                raw_line = self.rfile.readline()
+                raw_line = self.rfile.readline(256)
                 if not raw_line:
                     raise ValueError("incomplete chunked request body")
                 line = raw_line.strip()
@@ -20388,12 +20477,15 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("negative chunk size")
                 if size == 0:
                     while True:
-                        trailer = self.rfile.readline()
+                        trailer = self.rfile.readline(4096)
                         if not trailer:
                             raise ValueError("incomplete chunked request trailers")
                         if trailer == b"\r\n":
                             break
                     break
+                total += size
+                if total > max_bytes:
+                    raise ValueError("request body too large")
                 chunk = self.rfile.read(size)
                 if len(chunk) != size or self.rfile.read(2) != b"\r\n":
                     raise ValueError("incomplete chunked request data")
@@ -20402,6 +20494,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or "0")
         if length < 0:
             raise ValueError("negative content length")
+        if length > max_bytes:
+            raise ValueError("request body too large")
         body = self.rfile.read(length) if length else b""
         if len(body) != length:
             raise ValueError("incomplete request body")
@@ -20451,16 +20545,20 @@ class Handler(BaseHTTPRequestHandler):
         return f"{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT{secure}"
 
     def request_scheme(self):
-        forwarded = str(self.headers.get("X-Forwarded-Proto", "")).split(",", 1)[0].strip().lower()
-        if forwarded in {"http", "https"}:
-            return forwarded
+        if self._trusted_proxy():
+            forwarded = str(self.headers.get("X-Forwarded-Proto", "")).split(",", 1)[0].strip().lower()
+            if forwarded in {"http", "https"}:
+                return forwarded
         return "https" if isinstance(self.request, ssl.SSLSocket) else "http"
 
     def request_host(self):
         scheme = self.request_scheme()
-        host = str(self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",", 1)[0].strip()
-        forwarded_port = self.headers.get("X-Forwarded-Port", "")
-        return append_forwarded_port(scheme, host, forwarded_port)
+        if self._trusted_proxy():
+            host = str(self.headers.get("X-Forwarded-Host") or self.headers.get("Host") or "").split(",", 1)[0].strip()
+            forwarded_port = self.headers.get("X-Forwarded-Port", "")
+            return append_forwarded_port(scheme, host, forwarded_port)
+        host = str(self.headers.get("Host") or "").split(",", 1)[0].strip()
+        return append_forwarded_port(scheme, host, "")
 
     def request_origin(self):
         return origin_from_parts(self.request_scheme(), self.request_host())
@@ -20822,36 +20920,26 @@ a{{display:inline-flex;margin-top:18px;color:#93c5fd}}
         self.end_headers()
 
     def login(self):
-        payload = self.read_payload()
-        username = payload.get("username", "")
-        password = payload.get("password", "")
-        otp = payload.get("otp", "")
-        captcha_token = payload.get("captcha_token", "")
-        captcha_answer = payload.get("captcha_answer", "")
-        if not verify_captcha(captcha_token, captcha_answer):
-            self.send_bytes(401, login_html("Неверная капча").encode("utf-8"), "text/html; charset=utf-8")
+        ip = self.client_ip()
+        if _login_rate_limited(ip):
+            self.send_bytes(429, login_html("Слишком много неудачных попыток входа. Попробуйте позже.").encode("utf-8"), "text/html; charset=utf-8")
             return
-        ok, error_text, auth, auth_method = verify_password_login(username, password, otp)
-        if ok:
-            token, _ = self.create_login_session((auth or {}).get("username", username), auth_method)
-            self.redirect("/", [("Set-Cookie", self.session_cookie(token))])
-            return
-        self.send_bytes(401, login_html(error_text or "Неверный логин или пароль").encode("utf-8"), "text/html; charset=utf-8")
-
-    def login(self):
         payload = self.read_payload()
         username = payload.get("username", "")
         password = payload.get("password", "")
         otp = payload.get("otp", "")
         captcha_ok, captcha_error = self.verify_login_captcha(payload)
         if not captcha_ok:
+            _record_login_failure(ip)
             self.send_bytes(401, login_html(captcha_error or "Неверная капча").encode("utf-8"), "text/html; charset=utf-8")
             return
         ok, error_text, auth, auth_method = verify_password_login(username, password, otp)
         if ok:
+            _clear_login_failures(ip)
             token, _ = self.create_login_session((auth or {}).get("username", username), auth_method)
             self.redirect("/", [("Set-Cookie", self.session_cookie(token))])
             return
+        _record_login_failure(ip)
         self.send_bytes(401, login_html(error_text or "Неверный логин или пароль").encode("utf-8"), "text/html; charset=utf-8")
 
     def update_auth(self):
@@ -21130,7 +21218,7 @@ a{{display:inline-flex;margin-top:18px;color:#93c5fd}}
                 200,
                 {
                     "ok": True,
-                    "auth": self.build_auth_meta(admin=True),
+                    "auth": self.build_auth_meta(),
                     "message": f"{social_provider_label(provider)} сохранен",
                 },
             )
@@ -21183,7 +21271,7 @@ a{{display:inline-flex;margin-top:18px;color:#93c5fd}}
                 200,
                 {
                     "ok": True,
-                    "auth": self.build_auth_meta(admin=True),
+                    "auth": self.build_auth_meta(),
                     "message": f"{social_provider_label(provider)} отвязан",
                 },
             )
@@ -22049,7 +22137,7 @@ a{{display:inline-flex;margin-top:18px;color:#93c5fd}}
         env, args = self.ssh_exec_args(port, allow_password=bool(password))
         askpass_dir = self.prepare_ssh_askpass(env, password)
         try:
-            argv = args + ["sh", "-s", "--"] + [str(item) for item in (script_args or [])]
+            argv = args + ["sh", "-s", "--"] + [shlex.quote(str(item)) for item in (script_args or [])]
             result = subprocess.run(
                 argv,
                 input=str(script),
@@ -22756,11 +22844,14 @@ fi
 echo "No WOL tool found on router. Install etherwake, wakeonlan or wol." >&2
 exit 127
 """
+        clean_iface = str(iface or "").strip()
+        if clean_iface and not re.fullmatch(r"[a-zA-Z0-9._-]{1,32}", clean_iface):
+            raise ValueError("invalid network interface name")
         try:
             output = self.run_router_ssh_script(
                 row,
                 script,
-                [clean_mac, str(iface or "")],
+                [clean_mac, clean_iface],
                 timeout=12,
                 ssh_password=ssh_password,
             )
@@ -22771,7 +22862,7 @@ exit 127
             output = self.run_router_ssh_script(
                 row,
                 script,
-                [clean_mac, str(iface or "")],
+                [clean_mac, clean_iface],
                 timeout=18,
                 ssh_password=ssh_password,
             )
@@ -22998,6 +23089,16 @@ exit 127
             sid = self.query().get("sid", [""])[0]
         if not sid:
             self.send_json(400, {"ok": False, "error": "terminal sid is empty"})
+            return
+        with SSH_HTTP_LOCK:
+            session = SSH_HTTP_SESSIONS.get(sid)
+        if not session:
+            self.send_json(404, {"ok": False, "error": "terminal session not found"})
+            return
+        router_id = str(session.get("router_id") or "")
+        allowed = self.owner_ok() if is_vps_terminal_id(router_id) else self.router_access_allowed(router_id, "B")
+        if not allowed:
+            self.send_json(403, {"ok": False, "error": "not authorized"})
             return
         self.ssh_http_write(sid, payload)
 
@@ -23376,6 +23477,8 @@ exit 127
             self.ssh_http_session()
             return
         if path == "/api/ssh-session-write":
+            if not self.require_admin():
+                return
             self.ssh_http_write_short()
             return
         if path.startswith("/api/ssh-session/"):
@@ -23610,6 +23713,8 @@ exit 127
             self.finish_ssh_login()
             return
         if path == "/api/ssh-session-write":
+            if not self.require_admin():
+                return
             self.ssh_http_write_short()
             return
         if path.startswith("/api/ssh-session/"):

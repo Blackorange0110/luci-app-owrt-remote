@@ -239,9 +239,10 @@ install_config() {
 	mkdir -p "$(dirname "$dst")"
 	if [ -f "$dst" ]; then
 		info "Оставляю существующий конфиг: $dst"
+		chmod 0600 "$dst"
 		return
 	fi
-	install_file "$rel" 0644
+	install_file "$rel" 0600
 }
 
 make_key() {
@@ -250,12 +251,16 @@ make_key() {
 	key_file="$key_dir/web.key"
 	mkdir -p "$key_dir"
 	if [ ! -s "$key_file" ]; then
-		if command -v hexdump >/dev/null 2>&1; then
-			key="$(dd if=/dev/urandom bs=16 count=1 2>/dev/null | hexdump -v -e '16/1 "%02x"')"
-		else
-			key="$(date +%s)-$$"
-		fi
-		printf '%s\n' "$key" >"$key_file"
+		local tmp_key
+		tmp_key="$(mktemp "$key_dir/.web.key.XXXXXX")"
+		dd if=/dev/urandom of="$tmp_key" bs=32 count=1 2>/dev/null
+		[ "$(wc -c <"$tmp_key")" -eq 32 ] || { rm -f "$tmp_key"; die 'недостаточно случайных байт для web.key'; }
+		key="$(sha256sum "$tmp_key")"
+		key="${key%% *}"
+		[ "${#key}" -eq 64 ] || { rm -f "$tmp_key"; die 'не удалось сгенерировать web.key'; }
+		printf '%s\n' "$key" >"$tmp_key"
+		chmod 0600 "$tmp_key"
+		mv -f "$tmp_key" "$key_file"
 	fi
 	chmod 0600 "$key_file"
 	cat "$key_file"

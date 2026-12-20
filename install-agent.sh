@@ -85,7 +85,7 @@ elif [ -n "$OWRT_CONFIG_URL" ]; then
 	curl -fsS --connect-timeout 10 --max-time 30 --retry 2 -o "$config_file" "$OWRT_CONFIG_URL" ||
 		die "не удалось получить конфиг туннеля"
 else
-	curl -fsS --connect-timeout 10 --max-time 30 --retry 2 \
+	curl -fsS --proto '=https' --connect-timeout 10 --max-time 30 --retry 2 \
 		-H "Authorization: Bearer $OWRT_HUB_TOKEN" -G --data-urlencode "id=$OWRT_ROUTER_ID" \
 		-o "$config_file" "${OWRT_HUB_URL%/}/api/agent/config" ||
 		die "Hub не выдал конфиг. Текущая конфигурация роутера сохранена."
@@ -97,12 +97,16 @@ cat >"$install_list" <<'MANIFEST'
 files/usr/sbin/owrt-remote|/usr/sbin/owrt-remote|755
 files/etc/init.d/owrt-remote|/etc/init.d/owrt-remote|755
 files/etc/hotplug.d/iface/99-owrt-remote|/etc/hotplug.d/iface/99-owrt-remote|755
+files/etc/owrt-remote/panel-update-public-key.pem|/etc/owrt-remote/panel-update-public-key.pem|644
 files/etc/owrt-remote/xray-trusted-catalog|/etc/owrt-remote/xray-trusted-catalog|644
 files/etc/owrt-remote/xray-trusted-catalog.sig|/etc/owrt-remote/xray-trusted-catalog.sig|644
 files/etc/owrt-remote/xray-update-public-key.pem|/etc/owrt-remote/xray-update-public-key.pem|644
 files/usr/lib/owrt-remote/apply-config.sh|/usr/lib/owrt-remote/apply-config.sh|644
+files/usr/lib/owrt-remote/bootstrap.sh|/usr/lib/owrt-remote/bootstrap.sh|644
 files/usr/lib/owrt-remote/control.sh|/usr/lib/owrt-remote/control.sh|755
+files/usr/lib/owrt-remote/migration.sh|/usr/lib/owrt-remote/migration.sh|644
 files/usr/lib/owrt-remote/tachyon.sh|/usr/lib/owrt-remote/tachyon.sh|755
+files/usr/lib/owrt-remote/upgrade.sh|/usr/lib/owrt-remote/upgrade.sh|644
 files/usr/lib/owrt-remote/wan.sh|/usr/lib/owrt-remote/wan.sh|755
 files/usr/lib/owrt-remote/verify-xray.sh|/usr/lib/owrt-remote/verify-xray.sh|755
 files/usr/lib/owrt-remote/panel-download.sh|/usr/lib/owrt-remote/panel-download.sh|755
@@ -162,8 +166,12 @@ log "Журнал применения и отката: $apply_log"
 ) </dev/null >"$apply_log" 2>&1 &
 worker=$!
 trap - EXIT
+rm -rf /tmp/luci-indexcache /tmp/luci-modulecache /tmp/luci-indexcache.* /tmp/luci-modulecache.* 2>/dev/null || true
+[ -x /etc/init.d/rpcd ] && /etc/init.d/rpcd reload >/dev/null 2>&1 || true
+[ -x /etc/init.d/uhttpd ] && /etc/init.d/uhttpd reload >/dev/null 2>&1 || true
 if wait "$worker"; then
 	cat "$apply_log"
+	rm -f "$apply_log"
 else
 	cat "$apply_log" >&2
 	die "настройка или подтверждение связи не прошли"
