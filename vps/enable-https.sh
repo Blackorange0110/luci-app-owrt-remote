@@ -13,6 +13,7 @@ HTTPS_PORT="${OWRT_REMOTE_HTTPS_PORT:-443}"
 PANEL_TLS_PORT="${OWRT_REMOTE_PANEL_TLS_PORT:-8444}"
 XRAY_LISTEN_PORT="${OWRT_REMOTE_XRAY_LISTEN_PORT:-8443}"
 CAMO_PORT="${OWRT_REMOTE_REALITY_CAMO_PORT:-9443}"
+HUB_PORT="${OWRT_REMOTE_PORT:-8088}"
 EMAIL="${EMAIL:-}"
 STAGING="${STAGING:-0}"
 TLS_CERT_MODE=""
@@ -275,18 +276,18 @@ require_hub_files() {
 ensure_hub_http() {
 	$SUDO mkdir -p "$ACME_WEBROOT/.well-known/acme-challenge"
 	$SUDO chmod 755 "$STATE_DIR" "$ACME_WEBROOT" "$ACME_WEBROOT/.well-known" "$ACME_WEBROOT/.well-known/acme-challenge" 2>/dev/null || true
-	if ! curl -fsS --max-time 3 http://127.0.0.1:8088/health >/dev/null 2>&1; then
+	if ! curl -fsS --max-time 3 "http://127.0.0.1:${HUB_PORT}/health" >/dev/null 2>&1; then
 		$SUDO systemctl restart owrt-remote
 	fi
 	i=1
 	while [ "$i" -le 20 ]; do
-		if curl -fsS --max-time 2 http://127.0.0.1:8088/health >/dev/null 2>&1; then
+		if curl -fsS --max-time 2 "http://127.0.0.1:${HUB_PORT}/health" >/dev/null 2>&1; then
 			return
 		fi
 		sleep 1
 		i=$((i + 1))
 	done
-	die "Hub не ответил на http://127.0.0.1:8088/health"
+	die "Hub не ответил на http://127.0.0.1:${HUB_PORT}/health"
 }
 
 check_nginx_http_bootstrap() {
@@ -509,7 +510,7 @@ $hsts_line
 	client_max_body_size 64m;
 
 	location / {
-		proxy_pass http://127.0.0.1:8088;
+		proxy_pass http://127.0.0.1:${HUB_PORT};
 		proxy_http_version 1.1;
 		proxy_set_header Host \$http_host;
 		proxy_set_header X-Real-IP \$remote_addr;
@@ -691,7 +692,7 @@ main() {
 	info "  http://$host/"
 	info ""
 	info "Проверь:"
-	info "  sudo ss -lntp | grep -E ':($HTTP_PORT|$HTTPS_PORT|$PANEL_TLS_PORT|$CAMO_PORT|8088)'"
+	info "  sudo ss -lntp | grep -E ':($HTTP_PORT|$HTTPS_PORT|$PANEL_TLS_PORT|$CAMO_PORT|$HUB_PORT)'"
 	info "  curl -k --resolve $host:$HTTPS_PORT:127.0.0.1 https://$host/health"
 	if [ -n "$REALITY_HOST" ]; then
 		info "  curl -k --resolve $host:$HTTPS_PORT:127.0.0.1 https://$host/health   # SNI → 127.0.0.1:$PANEL_TLS_PORT"

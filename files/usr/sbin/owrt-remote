@@ -911,6 +911,7 @@ heartbeat_json() {
   "sample_uptime_ms": $(safe_num "$sample_ms" 0),
   "name": $(json_string "$router_name"),
   "role": $(json_string "$role"),
+  "deployment_mode": $(json_string "$(uci_get deployment_mode standalone)"),
   "model": $(json_string "$(host_model)"),
   "board": $(json_string "$(board_name)"),
   "release": $(json_string "$(release_text)"),
@@ -2262,6 +2263,18 @@ case "$cmd" in
 		;;
 	heartbeat-loop)
 		heartbeat_loop
+		;;
+	modules)
+		[ -r /usr/lib/owrt-remote/modules.sh ] || die "modules.sh missing"
+		. /usr/lib/owrt-remote/modules.sh
+		modules_status_json
+		printf '\n'
+		;;
+	channels)
+		[ -r /usr/lib/owrt-remote/channels.sh ] || die "channels.sh missing"
+		. /usr/lib/owrt-remote/channels.sh
+		channels_status_json
+		printf '\n'
 		;;
 	heartbeat-diagnostics)
 		heartbeat_diagnostics

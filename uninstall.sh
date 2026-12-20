@@ -25,6 +25,8 @@ fi
 
 rmf usr/sbin/owrt-remote
 rmf usr/lib/owrt-remote/wan.sh
+rmf usr/lib/owrt-remote/modules.sh
+rmf usr/lib/owrt-remote/channels.sh
 rmf usr/lib/owrt-remote/control.sh
 rmf usr/lib/owrt-remote/apply-config.sh
 rmf usr/lib/owrt-remote/migration.sh
