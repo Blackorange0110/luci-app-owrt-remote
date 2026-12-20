@@ -168,6 +168,6 @@ def list_upgrade_jobs(conn, router_id=None, limit=50):
     else:
         rows = conn.execute(
             "select * from upgrade_jobs order by updated_at desc, id desc limit ?",
-            (max(1, min(int(limit), 200))),
+            (max(1, min(int(limit), 200)),),
         ).fetchall()
     return [dict(r) for r in rows]
