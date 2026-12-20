@@ -1222,7 +1222,19 @@ print_result() {
 # ---- 11. Главные подкоманды ------------------------------------------------
 require_new_installation() {
 	if [ -e /opt/owrt-remote/owrt-remote-hub.py ] || [ -e "$STATE_DIR/hub.db" ]; then
-		die "Hub уже установлен. Используйте обновление через панель; повторная установка не заменяет согласованный переход роутеров. Файлы не изменены."
+		if [ "${HUB_UPDATE:-0}" = "1" ]; then
+			do_update
+			exit 0
+		fi
+		if [ "$HUB_CONFIRM" != "1" ] && (: </dev/tty) 2>/dev/null; then
+			load_env_file
+			configure_wizard
+			if [ "${reconfigure:-0}" = "0" ]; then
+				do_update
+				exit 0
+			fi
+		fi
+		die "Hub уже установлен. Используйте обновление через панель или '$0 update'; повторная установка не заменяет согласованный переход роутеров. Файлы не изменены."
 	fi
 }
 
@@ -1272,21 +1284,7 @@ do_update() {
 }
 
 do_install() {
-	if [ -e /opt/owrt-remote/owrt-remote-hub.py ] || [ -e "$STATE_DIR/hub.db" ]; then
-		if [ "${HUB_UPDATE:-0}" = "1" ]; then
-			do_update
-			return 0
-		fi
-		if [ "$HUB_CONFIRM" != "1" ] && (: </dev/tty) 2>/dev/null; then
-			load_env_file
-			configure_wizard
-			if [ "${reconfigure:-0}" = "0" ]; then
-				do_update
-				return 0
-			fi
-		fi
-		die "Hub уже установлен. Для обновления запустите: $0 update"
-	fi
+	require_new_installation
 	[ -z "$HUB_PASSWORD" ] || [ "${#HUB_PASSWORD}" -ge 12 ] || die 'HUB_PASSWORD должен содержать минимум 12 символов; файлы Hub не изменены'
 	info "Ставлю $APP_NAME ($INSTALLER_VERSION)..."
 	load_env_file
