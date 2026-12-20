@@ -80,7 +80,9 @@ health_ubi_json() {
 
 health_dmesg_ubifs_errors() {
 	if command -v dmesg >/dev/null 2>&1; then
-		dmesg 2>/dev/null | grep -ci 'UBIFS error' || printf '0'
+		local cnt
+		cnt="$(dmesg 2>/dev/null | grep -ci 'UBIFS error' 2>/dev/null || true)"
+		case "$cnt" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$cnt" ;; esac
 	else
 		printf 'null'
 	fi
@@ -88,7 +90,9 @@ health_dmesg_ubifs_errors() {
 
 health_dmesg_ubi_errors() {
 	if command -v dmesg >/dev/null 2>&1; then
-		dmesg 2>/dev/null | grep -ciE 'ubi[0-9]+ error' || printf '0'
+		local cnt
+		cnt="$(dmesg 2>/dev/null | grep -ciE 'ubi[0-9]+ error' 2>/dev/null || true)"
+		case "$cnt" in ''|*[!0-9]*) printf '0' ;; *) printf '%s' "$cnt" ;; esac
 	else
 		printf 'null'
 	fi

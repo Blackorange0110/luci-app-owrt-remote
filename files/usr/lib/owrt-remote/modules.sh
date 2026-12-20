@@ -34,7 +34,7 @@ module_available() {
 	case "$1" in
 		core|health|backup|reverse_ssh) return 0 ;;
 		guard)
-			[ -x /usr/sbin/safety-guard ] || [ -x /etc/init.d/safety-guard ]
+			[ -r /usr/lib/owrt-remote/guard.sh ] || [ -x /usr/sbin/safety-guard ] || [ -x /etc/init.d/safety-guard ]
 			;;
 		tunnel_xray)
 			[ -x /tmp/owrt-xray/xray ] || [ -x /usr/bin/xray ] || command -v xray >/dev/null 2>&1 || [ -n "$(uci -q get owrtremote.main.vps_host 2>/dev/null || true)" ]
