@@ -9344,12 +9344,13 @@ function initHubSidebar() {
           method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({create_backup: true})
         }).then(x => x.json());
-        pfBox.hidden = false;
-        pfBox.textContent = JSON.stringify(res, null, 2);
         if (res.ok) {
-          s1St.textContent = 'Preflight и бэкап OK';
+          pfBox.hidden = true;
+          s1St.innerHTML = '<span style="color:#22c55e;font-weight:700;">✓ OK</span>';
           finishProgress(true, 'Preflight пройден, резервная копия сохранена на VPS.', 100);
         } else {
+          pfBox.hidden = false;
+          pfBox.textContent = JSON.stringify(res, null, 2);
           s1St.textContent = 'Ошибка: ' + (res.error || 'см. отчёт');
           finishProgress(false, 'Ошибка preflight: ' + (res.error || 'см. отчёт'), 100);
         }
@@ -9391,7 +9392,7 @@ function initHubSidebar() {
         }).then(x => x.json());
         if (res.ok) {
           stagedJobId = res.job_id || 0;
-          s2St.textContent = `Образ проверен (sysupgrade -T OK, sha256=${String(res.sha256 || '').slice(0, 12)}…)`;
+          s2St.innerHTML = '<span style="color:#22c55e;font-weight:700;">✓ OK</span>';
           if (s3Btn) s3Btn.disabled = false;
           finishProgress(true, 'Образ загружен на роутер и прошёл проверку sysupgrade -T.', 100);
         } else {
@@ -9442,7 +9443,7 @@ function initHubSidebar() {
             if (!job) return;
             if (job.state === 'VERIFIED') {
               clearInterval(pollHandle); pollHandle = null;
-              s3St.textContent = 'Прошивка подтверждена!';
+              s3St.innerHTML = '<span style="color:#22c55e;font-weight:700;">✓ OK</span>';
               finishProgress(true, `Прошивка подтверждена! Новый boot_id: ${job.post_boot_id || 'OK'}`, 100);
               loadJobs();
 
