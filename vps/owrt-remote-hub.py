@@ -4818,6 +4818,13 @@ def heartbeat(conn, payload):
         router = row_to_router(get_router(conn, router_id))
         router['_heartbeat_ignored'] = True
         return router
+    if isinstance(payload.get("health"), dict):
+        try:
+            import hardware_health as _hh
+            _hh.record_health_sample(conn, router_id, payload["health"], observed_at=ts, online=True)
+            conn.commit()
+        except Exception:
+            pass
     old_tachyon = router_tachyon(row)
     old_endpoint = old_tachyon.get('port', 0) if old_tachyon.get('installed') and old_tachyon.get('mode') == 'standalone' else 0
     new_endpoint = tachyon.get('port', 0) if tachyon.get('installed') and tachyon.get('mode') == 'standalone' else 0
@@ -23552,6 +23559,26 @@ exit 127
                 groups = list_router_groups(conn)
             self.send_json(200, {"groups": groups})
             return
+        if path == "/api/hardware-health/overview":
+            import hardware_health as _hh
+            with self.app.conn() as conn:
+                profile = self.current_account_profile()
+                visible = {r["id"] for r in self.visible_routers(conn, profile)}
+                items = [item for item in _hh.get_health_overview(conn) if item.get("router_id") in visible]
+            self.send_json(200, {"ok": True, "items": items})
+            return
+        if path.startswith("/api/router/") and path.endswith("/hardware-health"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 4 and parts[0] == "api" and parts[1] == "router" and parts[3] == "hardware-health":
+                rid = urllib.parse.unquote(parts[2])
+                if not self.router_access_allowed(rid, "A"):
+                    self.send_json(403, {"ok": False, "error": "not authorized"})
+                    return
+                import hardware_health as _hh
+                with self.app.conn() as conn:
+                    data = _hh.get_router_health_history(conn, rid)
+                self.send_json(200, {"ok": True, **data})
+                return
         if path == "/api/backup/download":
             if not self.require_owner():
                 return

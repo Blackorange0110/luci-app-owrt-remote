@@ -958,6 +958,15 @@ heartbeat_json() {
       printf null
     fi
   ),
+  "health": $(
+    if [ -r /usr/lib/owrt-remote/modules.sh ] && [ -r /usr/lib/owrt-remote/health.sh ]; then
+      . /usr/lib/owrt-remote/modules.sh
+      . /usr/lib/owrt-remote/health.sh
+      if module_enabled health; then health_json; else printf null; fi
+    else
+      printf null
+    fi
+  ),
   "event": $(json_string "$event"),
   "service": $(json_string "$service_state")
 }
@@ -2315,6 +2324,23 @@ case "$cmd" in
 		. /usr/lib/owrt-remote/integrations/tailscale.sh
 		tailscale_status_json
 		printf '\n'
+		;;
+	health)
+		[ -r /usr/lib/owrt-remote/health.sh ] || die "health.sh missing"
+		. /usr/lib/owrt-remote/health.sh
+		health_json
+		printf '\n'
+		;;
+	overlay-audit)
+		[ -r /usr/lib/owrt-remote/health.sh ] || die "health.sh missing"
+		. /usr/lib/owrt-remote/health.sh
+		overlay_audit_json
+		printf '\n'
+		;;
+	overlay-clean-migration)
+		[ -r /usr/lib/owrt-remote/health.sh ] || die "health.sh missing"
+		. /usr/lib/owrt-remote/health.sh
+		overlay_clean_migration
 		;;
 	heartbeat-diagnostics)
 		heartbeat_diagnostics
