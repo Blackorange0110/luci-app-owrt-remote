@@ -80,15 +80,14 @@ systemctl daemon-reload
     $autoHttps = if ($TlsMode -eq 'http') { '0' } else { '1' }
     $domainEnv = if ($Domain) { "export OWRT_REMOTE_DOMAIN='$Domain'" } else { '' }
     $passEnv = if ($HubPassword) { "export HUB_PASSWORD='$HubPassword'" } else { '' }
-    $installVpsCmd = @"
+    $installVpsCmd = @'
 set -eu
-rm -rf /tmp/owrt-repo-src
+rm -rf /tmp/owrt-repo-src /tmp/owrt-http-port
 mkdir -p /tmp/owrt-repo-src
 tar -xzf /tmp/owrt-vps-local.tar.gz -C /tmp/owrt-repo-src
 rm -f /tmp/owrt-vps-local.tar.gz
 find /tmp/owrt-repo-src -type f \( -name '*.sh' -o -name '*.py' \) -exec sed -i 's/\r$//' {} +
 
-rm -f /tmp/owrt-http-port
 python3 - <<'PY' &
 import functools, http.server, socketserver
 class ReuseTCPServer(socketserver.TCPServer):
@@ -99,20 +98,20 @@ with ReuseTCPServer(('127.0.0.1', 0), handler) as httpd:
         pf.write(str(httpd.server_address[1]))
     httpd.serve_forever()
 PY
-SRV_PID=\$!
-trap 'kill \$SRV_PID 2>/dev/null || true; rm -rf /tmp/owrt-repo-src /tmp/owrt-http-port' EXIT
+SRV_PID=$!
+trap 'kill $SRV_PID 2>/dev/null || true; rm -rf /tmp/owrt-repo-src /tmp/owrt-http-port' EXIT
 for _i in 1 2 3 4 5 6 7 8 9 10; do [ -s /tmp/owrt-http-port ] && break; sleep 0.2; done
-HTTP_PORT=\$(cat /tmp/owrt-http-port)
+HTTP_PORT=$(cat /tmp/owrt-http-port)
 
-export RAW_URL="http://127.0.0.1:\$HTTP_PORT"
-export OWRT_REMOTE_PORT='$HubPort'
-export OWRT_REMOTE_TLS_MODE='$TlsMode'
-export AUTO_HTTPS='$autoHttps'
+export RAW_URL="http://127.0.0.1:$HTTP_PORT"
+export OWRT_REMOTE_PORT='__HUB_PORT__'
+export OWRT_REMOTE_TLS_MODE='__TLS_MODE__'
+export AUTO_HTTPS='__AUTO_HTTPS__'
 export HUB_CONFIRM=1
-$domainEnv
-$passEnv
+__DOMAIN_ENV__
+__PASS_ENV__
 sh /tmp/owrt-repo-src/vps/install.sh install
-"@
+'@.Replace('__HUB_PORT__', "$HubPort").Replace('__TLS_MODE__', $TlsMode).Replace('__AUTO_HTTPS__', $autoHttps).Replace('__DOMAIN_ENV__', $domainEnv).Replace('__PASS_ENV__', $passEnv)
     Invoke-RemoteBash $SshHost $installVpsCmd
     Write-Host "[DONE] Установка VPS завершена." -ForegroundColor Green
 }
