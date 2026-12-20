@@ -79,6 +79,7 @@ rm -rf /tmp/owrt-repo-src
 mkdir -p /tmp/owrt-repo-src
 tar -xzf /tmp/owrt-vps-local.tar.gz -C /tmp/owrt-repo-src
 rm -f /tmp/owrt-vps-local.tar.gz
+find /tmp/owrt-repo-src -type f \( -name '*.sh' -o -name '*.py' \) -exec sed -i 's/\r$//' {} +
 
 python3 - <<'PY' &
 import functools, http.server, socketserver
