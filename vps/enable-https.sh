@@ -409,13 +409,18 @@ EOF
 	fi
 	$SUDO tee /etc/nginx/conf.d/owrt-remote-status.conf >/dev/null <<EOF
 server {
-	listen 127.0.0.1:$CAMO_PORT ssl;
-	server_name $REALITY_HOST;
+	listen 127.0.0.1:$CAMO_PORT ssl http2 default_server;
+	server_name $REALITY_HOST _;
 	ssl_certificate /etc/letsencrypt/live/$REALITY_HOST/fullchain.pem;
 	ssl_certificate_key /etc/letsencrypt/live/$REALITY_HOST/privkey.pem;
 	ssl_protocols TLSv1.2 TLSv1.3;
 	server_tokens off;
 	root /var/www/owrt-remote-status;
+	index index.html;
+	error_page 404 /404.html;
+	location / {
+		try_files \$uri \$uri/ =404;
+	}
 }
 EOF
 	# Debian/Ubuntu includes modules-enabled at nginx's top level.

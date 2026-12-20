@@ -21,8 +21,9 @@ param(
 
     # Параметры VPS
     [string]$Domain = '',
+    [string]$CamoDomain = '',
     [ValidateSet('external', 'managed', 'sni-mux', 'port8444', 'http')]
-    [string]$TlsMode = 'external',
+    [string]$TlsMode = 'sni-mux',
     [string]$HubPassword = '',
     [int]$HubPort = 8088,
 
@@ -53,13 +54,16 @@ if ($Target -eq 'vps') {
         Write-Host "[1/3] Очистка старой установки OWRT Hub на тестовом VPS..." -ForegroundColor Yellow
         $cleanScript = @'
 set -u
-systemctl stop owrt-remote 2>/dev/null || true
-systemctl disable owrt-remote 2>/dev/null || true
+systemctl stop owrt-remote owrt-remote-xray nginx 2>/dev/null || true
+systemctl disable owrt-remote owrt-remote-xray 2>/dev/null || true
 rm -rf /opt/owrt-remote /var/lib/owrt-remote /etc/owrt-remote
 rm -f /etc/systemd/system/owrt-remote.service
 rm -rf /etc/systemd/system/owrt-remote.service.d
-rm -f /etc/nginx/sites-enabled/owrt-remote* /etc/nginx/sites-available/owrt-remote* /etc/nginx/conf.d/owrt-remote*
+rm -f /etc/nginx/sites-enabled/owrt-remote* /etc/nginx/sites-available/owrt-remote* /etc/nginx/conf.d/owrt-remote* /etc/nginx/modules-enabled/99-owrt-remote-stream.conf
+rm -rf /var/www/owrt-remote-status /etc/xray/owrt-remote.json
 [ -f /etc/nginx/nginx.conf ] && sed -i 's/ if=\$owrt_remote_access_log//g' /etc/nginx/nginx.conf || true
+ufw --force delete allow 8445/tcp 2>/dev/null || true
+ufw --force delete allow 8443/tcp 2>/dev/null || true
 systemctl daemon-reload
 '@
         Invoke-RemoteBash $SshHost $cleanScript
@@ -69,7 +73,7 @@ systemctl daemon-reload
     $tmpArchive = Join-Path $env:TEMP "owrt-vps-local-$PID.tar.gz"
     try {
         Push-Location $repoRoot
-        & tar.exe -czf $tmpArchive vps
+        & tar.exe -czf $tmpArchive vps camouflage
         if ($LASTEXITCODE -ne 0) { throw 'Не удалось создать архив vps/' }
         Pop-Location
         & scp.exe -O $tmpArchive "${SshHost}:/tmp/owrt-vps-local.tar.gz"
@@ -81,6 +85,7 @@ systemctl daemon-reload
     Write-Host "[3/3] Запуск локального HTTP-источника и vps/install.sh..." -ForegroundColor Cyan
     $autoHttps = if ($TlsMode -eq 'http') { '0' } else { '1' }
     $domainEnv = if ($Domain) { "export OWRT_REMOTE_DOMAIN='$Domain'" } else { '' }
+    $camoEnv = if ($CamoDomain) { "export OWRT_REMOTE_CAMO_DOMAIN='$CamoDomain'`nexport OWRT_REMOTE_REALITY_SNI='$CamoDomain'" } else { '' }
     $passEnv = if ($HubPassword) { "export HUB_PASSWORD='$HubPassword'" } else { '' }
     $installVpsCmd = @'
 set -eu
@@ -111,9 +116,10 @@ export OWRT_REMOTE_TLS_MODE='__TLS_MODE__'
 export AUTO_HTTPS='__AUTO_HTTPS__'
 export HUB_CONFIRM=1
 __DOMAIN_ENV__
+__CAMO_ENV__
 __PASS_ENV__
 sh /tmp/owrt-repo-src/vps/install.sh install
-'@.Replace('__HUB_PORT__', "$HubPort").Replace('__TLS_MODE__', $TlsMode).Replace('__AUTO_HTTPS__', $autoHttps).Replace('__DOMAIN_ENV__', $domainEnv).Replace('__PASS_ENV__', $passEnv)
+'@.Replace('__HUB_PORT__', "$HubPort").Replace('__TLS_MODE__', $TlsMode).Replace('__AUTO_HTTPS__', $autoHttps).Replace('__DOMAIN_ENV__', $domainEnv).Replace('__CAMO_ENV__', $camoEnv).Replace('__PASS_ENV__', $passEnv)
     Invoke-RemoteBash $SshHost $installVpsCmd
     Write-Host "[DONE] Установка VPS завершена." -ForegroundColor Green
 }

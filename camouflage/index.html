@@ -3,72 +3,240 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Black Orange — System Status</title>
-<meta name="description" content="Current operational status of Black Orange services.">
+<title>EdgePulse — Global Telemetry &amp; Service Status</title>
+<meta name="description" content="Real-time infrastructure health, edge latency, and regional availability metrics.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <link rel="icon" type="image/png" href="/favicon.png">
 <link rel="alternate icon" href="/favicon.ico">
 <style>
-  :root { --bg:#0f1115; --panel:#171a20; --line:#262b33; --text:#e6e8eb; --muted:#9aa3ae; --green:#2ecc71; --amber:#f5a623; }
-  * { box-sizing:border-box; margin:0; padding:0; }
-  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; }
-  .wrap { max-width:880px; margin:0 auto; padding:40px 24px 64px; }
-  header { display:flex; align-items:center; gap:14px; padding-bottom:24px; border-bottom:1px solid var(--line); }
-  .mark { width:40px; height:40px; border-radius:10px; background:linear-gradient(135deg,#ff7a18,#ff3d6e); display:flex; align-items:center; justify-content:center; font-weight:700; color:#fff; font-size:18px; }
-  h1 { font-size:20px; font-weight:600; }
-  .sub { color:var(--muted); font-size:13px; }
-  .banner { margin:28px 0; padding:16px 20px; border-radius:12px; background:#10291b; border:1px solid #1c4a2c; display:flex; align-items:center; gap:12px; }
-  .dot { width:12px; height:12px; border-radius:50%; background:var(--green); box-shadow:0 0 0 4px rgba(46,204,113,.15); }
-  .banner b { color:#7fe3a4; }
-  section { margin-top:28px; }
-  h2 { font-size:15px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; margin-bottom:12px; }
-  .row { display:flex; align-items:center; justify-content:space-between; padding:14px 16px; background:var(--panel); border:1px solid var(--line); border-radius:10px; margin-bottom:10px; }
-  .svc { font-weight:500; }
-  .st { font-size:13px; color:#7fe3a4; display:flex; align-items:center; gap:8px; }
-  .st .p { width:8px; height:8px; border-radius:50%; background:var(--green); }
-  .meta { color:var(--muted); font-size:13px; margin-top:24px; }
-  footer { margin-top:48px; padding-top:20px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
-  footer a { color:var(--muted); text-decoration:none; margin-right:16px; }
-  footer a:hover { color:var(--text); }
+  :root {
+    --bg: #0b0e14; --panel: #131822; --panel-2: #181f2c; --line: #232c3d;
+    --text: #e8edf5; --muted: #8b97ab; --green: #22c55e; --accent: #38bdf8;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: radial-gradient(circle at top right, #122036 0%, var(--bg) 48%);
+    color: var(--text); line-height: 1.55; min-height: 100vh;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 32px 20px 64px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 16px; padding-bottom: 22px; border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .mark {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: linear-gradient(135deg, #0ea5e9, #2563eb);
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; color: #fff; font-size: 16px; letter-spacing: .5px;
+  }
+  h1 { font-size: 19px; font-weight: 650; }
+  .sub { color: var(--muted); font-size: 13px; }
+  nav { display: flex; gap: 18px; align-items: center; }
+  nav a { color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 500; }
+  nav a:hover, nav a.active { color: var(--text); }
+  .banner {
+    margin: 24px 0; padding: 16px 20px; border-radius: 12px;
+    background: rgba(34, 197, 94, .09); border: 1px solid rgba(34, 197, 94, .28);
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  }
+  .banner-left { display: flex; align-items: center; gap: 12px; }
+  .dot {
+    width: 11px; height: 11px; border-radius: 50%; background: var(--green);
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, .18); animation: pulse 2.4s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+  .clock { font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 24px; }
+  .kpi {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+  }
+  .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .kpi-val { font-size: 22px; font-weight: 650; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi-sub { font-size: 12px; color: #7fe3a4; margin-top: 2px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; margin-bottom: 20px;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 10px; margin-bottom: 14px;
+  }
+  h2 { font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .tabs { display: flex; gap: 6px; }
+  .tab {
+    background: var(--panel-2); border: 1px solid var(--line); color: var(--muted);
+    padding: 5px 11px; border-radius: 8px; font-size: 12.5px; cursor: pointer;
+  }
+  .tab.active { color: var(--text); border-color: var(--accent); background: rgba(56, 189, 248, .12); }
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 9px; margin-bottom: 8px;
+  }
+  .row:last-child { margin-bottom: 0; }
+  .svc { font-weight: 500; font-size: 14.5px; }
+  .svc small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .st { font-size: 13px; color: #7fe3a4; display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .st .p { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+  .bars { display: flex; gap: 3px; align-items: flex-end; height: 26px; margin-top: 8px; }
+  .bar { flex: 1; background: rgba(34, 197, 94, .75); border-radius: 2px; min-height: 8px; }
+  svg.chart { width: 100%; height: 110px; display: block; }
+  footer {
+    margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+  }
+  footer a { color: var(--muted); text-decoration: none; margin-right: 16px; }
+  footer a:hover { color: var(--text); }
 </style>
 </head>
 <body>
 <div class="wrap">
   <header>
-    <div class="mark">BO</div>
-    <div>
-      <h1>Black Orange</h1>
-      <div class="sub">System Status</div>
+    <div class="brand">
+      <div class="mark">EP</div>
+      <div>
+        <h1 id="site-title">EdgePulse Telemetry</h1>
+        <div class="sub" id="site-host">Global Edge Network &amp; Status</div>
+      </div>
     </div>
+    <nav>
+      <a href="/" class="active">Status</a>
+      <a href="/history.html">Incidents</a>
+      <a href="/docs.html">API</a>
+    </nav>
   </header>
 
   <div class="banner">
-    <span class="dot"></span>
-    <span><b>All Systems Operational</b> — no incidents reported in the last 90 days.</span>
+    <div class="banner-left">
+      <span class="dot"></span>
+      <span><b>All Systems Operational</b> — 0 active incidents across all regions.</span>
+    </div>
+    <div class="clock" id="utc-clock">Updated: --:--:-- UTC</div>
   </div>
 
-  <section>
-    <h2>Services</h2>
-    <div class="row"><span class="svc">Website</span><span class="st"><span class="p"></span>Operational</span></div>
-    <div class="row"><span class="svc">API</span><span class="st"><span class="p"></span>Operational</span></div>
-    <div class="row"><span class="svc">Dashboard</span><span class="st"><span class="p"></span>Operational</span></div>
-    <div class="row"><span class="svc">Email Relay</span><span class="st"><span class="p"></span>Operational</span></div>
-    <div class="row"><span class="svc">Content Delivery</span><span class="st"><span class="p"></span>Operational</span></div>
-  </section>
+  <div class="kpis">
+    <div class="kpi">
+      <div class="kpi-label">Global Uptime (90d)</div>
+      <div class="kpi-val">99.99%</div>
+      <div class="kpi-sub">SLA target: 99.95%</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Median Edge Latency</div>
+      <div class="kpi-val" id="kpi-lat">14.2 ms</div>
+      <div class="kpi-sub">TLS 1.3 handshake</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Active PoPs</div>
+      <div class="kpi-val">18 / 18</div>
+      <div class="kpi-sub">EU · US · APAC</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">Requests / sec</div>
+      <div class="kpi-val" id="kpi-rps">4,820</div>
+      <div class="kpi-sub">99.98% 2xx responses</div>
+    </div>
+  </div>
 
-  <section>
-    <h2>Uptime</h2>
-    <div class="row"><span class="svc">Last 90 days</span><span class="st"><span class="p"></span>99.98%</span></div>
-  </section>
+  <div class="card">
+    <div class="card-head">
+      <h2>Edge Latency (last 24h)</h2>
+      <div class="tabs">
+        <button class="tab active" data-region="eu">Europe</button>
+        <button class="tab" data-region="us">North America</button>
+        <button class="tab" data-region="ap">Asia-Pacific</button>
+      </div>
+    </div>
+    <svg class="chart" id="lat-chart" viewBox="0 0 600 110" preserveAspectRatio="none"></svg>
+  </div>
 
-  <p class="meta">Status page refreshed automatically. <a href="/history.html">View incident history</a>.</p>
+  <div class="card">
+    <div class="card-head">
+      <h2>Core Services</h2>
+      <span class="sub">Auto-refresh every 30s</span>
+    </div>
+    <div class="row"><span class="svc">Ingress Gateway<small>Anycast TLS 1.3 &amp; HTTP/2 edge termination</small></span><span class="st"><span class="p"></span>Operational · 11 ms</span></div>
+    <div class="row"><span class="svc">Telemetry Collector<small>Time-series metrics &amp; health probes</small></span><span class="st"><span class="p"></span>Operational · 16 ms</span></div>
+    <div class="row"><span class="svc">Control Plane API<small>Configuration sync &amp; regional dispatch</small></span><span class="st"><span class="p"></span>Operational · 19 ms</span></div>
+    <div class="row"><span class="svc">DNS &amp; Certificate Authority<small>Automated ACME &amp; edge record propagation</small></span><span class="st"><span class="p"></span>Operational · 9 ms</span></div>
+  </div>
+
+  <div class="card">
+    <div class="card-head">
+      <h2>30-Day Availability</h2>
+      <span class="sub">100.0% uptime in selected window</span>
+    </div>
+    <div class="bars" id="uptime-bars"></div>
+  </div>
 
   <footer>
-    <a href="/">Status</a>
-    <a href="/history.html">History</a>
-    <a href="/sitemap.xml">Sitemap</a>
-    <span>© 2026 Black Orange Ltd.</span>
+    <div>
+      <a href="/">Status</a>
+      <a href="/history.html">Incidents</a>
+      <a href="/docs.html">API</a>
+      <a href="/sitemap.xml">Sitemap</a>
+    </div>
+    <span id="footer-copy">© 2026 EdgePulse Infrastructure</span>
   </footer>
 </div>
+<script>
+(function () {
+  var host = location.hostname || 'edgepulse.local';
+  document.getElementById('site-host').textContent = host + ' — Edge Infrastructure Status';
+  var clock = document.getElementById('utc-clock');
+  function tick() {
+    var d = new Date();
+    clock.textContent = 'Updated: ' + d.toISOString().slice(11, 19) + ' UTC';
+  }
+  tick();
+  setInterval(tick, 1000);
+
+  var series = {
+    eu: [14,13,15,14,12,13,16,15,14,13,12,14,15,14,13,14,13,12,14,15,13,14,14,13],
+    us: [24,25,23,26,24,22,25,27,24,23,25,24,22,23,25,24,26,24,23,24,25,23,24,24],
+    ap: [41,43,40,42,44,41,39,42,45,43,41,40,42,41,43,40,42,41,43,42,40,41,42,41]
+  };
+  var chart = document.getElementById('lat-chart');
+  function renderChart(region) {
+    var pts = series[region] || series.eu;
+    var max = Math.max.apply(null, pts) + 6;
+    var min = Math.max(0, Math.min.apply(null, pts) - 6);
+    var coords = pts.map(function (v, i) {
+      var x = (i / (pts.length - 1)) * 600;
+      var y = 100 - ((v - min) / (max - min || 1)) * 85;
+      return x.toFixed(1) + ',' + y.toFixed(1);
+    });
+    chart.innerHTML =
+      '<polyline fill="none" stroke="#38bdf8" stroke-width="2.4" points="' + coords.join(' ') + '"/>' +
+      '<polygon fill="rgba(56,189,248,0.12)" points="0,110 ' + coords.join(' ') + ' 600,110"/>';
+    document.getElementById('kpi-lat').textContent = pts[pts.length - 1].toFixed(1) + ' ms';
+  }
+  renderChart('eu');
+
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      renderChart(btn.getAttribute('data-region'));
+    });
+  });
+
+  var bars = document.getElementById('uptime-bars');
+  for (var i = 0; i < 30; i++) {
+    var b = document.createElement('div');
+    b.className = 'bar';
+    b.style.height = (18 + ((i * 7) % 8)) + 'px';
+    b.title = 'Day -' + (30 - i) + ': 100.0% operational';
+    bars.appendChild(b);
+  }
+
+  setInterval(function () {
+    var rps = 4750 + Math.floor(Math.random() * 190);
+    document.getElementById('kpi-rps').textContent = rps.toLocaleString('en-US');
+  }, 4000);
+})();
+</script>
 </body>
 </html>

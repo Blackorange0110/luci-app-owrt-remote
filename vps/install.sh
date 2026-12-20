@@ -766,13 +766,13 @@ install_camouflage_site() {
 	root="/var/www/owrt-remote-status"
 	$SUDO mkdir -p "$root"
 	cache_bust="$(date +%s)"
-	for asset in index.html history.html robots.txt sitemap.xml 404.html favicon.svg favicon.ico; do
+	for asset in index.html history.html docs.html robots.txt sitemap.xml 404.html favicon.svg favicon.png favicon.ico; do
 		if ! $SUDO wget -q -O "$root/$asset" "$RAW_BASE/camouflage/$asset?v=$cache_bust"; then
 			warn "камуфляж: не удалось загрузить camouflage/$asset"
 		fi
 	done
 	[ -s "$root/index.html" ] || die "камуфляж: не удалось развернуть camouflage/index.html"
-	$SUDO chmod 644 "$root/index.html" "$root/history.html" "$root/robots.txt" "$root/sitemap.xml" "$root/404.html" 2>/dev/null || true
+	$SUDO chmod 644 "$root/index.html" "$root/history.html" "$root/docs.html" "$root/robots.txt" "$root/sitemap.xml" "$root/404.html" 2>/dev/null || true
 	info "Камуфляжный сайт развёрнут: $root"
 }
 
@@ -869,6 +869,8 @@ render_xray_config() {
 		return 2
 	fi
 	render_log="$($SUDO env \
+		OWRT_REMOTE_REVERSE_TRANSPORT="${OWRT_REMOTE_REVERSE_TRANSPORT:-tls}" \
+		OWRT_REMOTE_XRAY_LISTEN_PORT="${OWRT_REMOTE_XRAY_LISTEN_PORT}" \
 		OWRT_REMOTE_REVERSE_TLS_CERT="$render_cert" \
 		OWRT_REMOTE_REVERSE_TLS_KEY="$render_key" \
 		OWRT_REMOTE_REVERSE_TLS_SERVER_NAME="$(transport_value OWRT_REMOTE_REVERSE_TLS_SERVER_NAME)" \

@@ -5086,7 +5086,8 @@ def make_server_xray_config(rows, listen_host="0.0.0.0", listen_port=DEFAULT_VLE
             )
 
     if not listeners:
-        listener(listen_port)
+        default_sec = 'reality' if DEFAULT_REVERSE_TRANSPORT == 'reality' and REALITY_SNI and REALITY_PRIVATE_KEY else ''
+        listener(REALITY_LISTEN_PORT if default_sec == 'reality' else listen_port, default_sec)
     # Xray 26.3.27 accepts the tunnel alias but only reads the original
     # dokodemo address/port/network fields. Without them it forwards the
     # inbound listener's local port, so the router's Tachyon rule never matches
