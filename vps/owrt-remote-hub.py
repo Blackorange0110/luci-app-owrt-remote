@@ -9167,8 +9167,9 @@ function initHubSidebar() {
         <label style="display:grid;gap:3px;"><span>Или загрузить локальный файл .bin:</span><input id="fwImageFile" type="file" accept=".bin,.img,.itb"></label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <label style="display:grid;gap:3px;"><span>Ожидаемый SHA-256 (рекомендуется):</span><input id="fwExpectedSha" type="text" placeholder="64 hex символа" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
-          <label style="display:grid;gap:3px;"><span>Целевая версия (опционально):</span><input id="fwTargetVer" type="text" placeholder="OpenWrt 25.12.6" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+          <label style="display:grid;gap:3px;"><span>Целевая версия (опционально):</span><div style="display:flex;gap:6px;"><input id="fwTargetVer" type="text" placeholder="OpenWrt 25.12.6" style="flex:1;padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"><button type="button" class="btn btn-xs" id="fwSuggestBtn" title="Подобрать URL и SHA-256 по модели">Подобрать</button></div></label>
         </div>
+        <div id="fwSuggestHint" style="font-size:12px;opacity:.8;">Подбор официального образа по модели…</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
           <button type="button" class="btn" id="fwStep2Btn">2. Залить на роутер и проверить (sysupgrade -T)</button>
           <span id="fwStep2Status" style="opacity:.85;"></span>
@@ -9245,6 +9246,37 @@ function initHubSidebar() {
     };
     loadJobs();
 
+    const suggestHint = document.getElementById('fwSuggestHint');
+    const suggestBtn = document.getElementById('fwSuggestBtn');
+    const loadSuggest = async (verOverride = '') => {
+      if (suggestHint) suggestHint.textContent = 'Подбор официального образа OpenWrt…';
+      if (suggestBtn) suggestBtn.disabled = true;
+      try {
+        const q = verOverride ? ('?version=' + encodeURIComponent(verOverride)) : '';
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/suggest' + q, {cache:'no-store'}).then(x => x.json());
+        if (res.ok && res.image_url) {
+          const urlEl = document.getElementById('fwImageUrl');
+          const shaEl = document.getElementById('fwExpectedSha');
+          const verEl = document.getElementById('fwTargetVer');
+          if (urlEl) urlEl.value = res.image_url;
+          if (shaEl && res.expected_sha256) shaEl.value = res.expected_sha256;
+          if (verEl && res.target_version) verEl.value = res.target_version;
+          if (suggestHint) suggestHint.textContent = `Подобрано для ${res.board} (${res.target}): ${res.target_version} (${res.size_mb || '?'} МБ)`;
+        } else {
+          if (suggestHint) suggestHint.textContent = 'Автоподбор не сработал: ' + (res.error || 'укажите URL вручную');
+        }
+      } catch (e) {
+        if (suggestHint) suggestHint.textContent = 'Не удалось подобрать URL автоматически: ' + (e.message || e);
+      } finally {
+        if (suggestBtn) suggestBtn.disabled = false;
+      }
+    };
+    suggestBtn?.addEventListener('click', () => {
+      const v = (document.getElementById('fwTargetVer')?.value || '').trim();
+      loadSuggest(v);
+    });
+    loadSuggest();
+
     const s1Btn = document.getElementById('fwStep1Btn');
     const s1St = document.getElementById('fwStep1Status');
     const pfBox = document.getElementById('fwPreflightBox');
@@ -9311,6 +9343,8 @@ function initHubSidebar() {
           finishProgress(false, 'Ошибка проверки образа: ' + (res.error || 'сбой'), 100);
         }
         loadJobs();
+
+
       } catch (e) {
         s2St.textContent = 'Ошибка: ' + (e.message || e);
         finishProgress(false, 'Сбой загрузки образа: ' + (e.message || e), 100);
@@ -9334,6 +9368,8 @@ function initHubSidebar() {
           finishProgress(false, 'Ошибка запуска sysupgrade: ' + (res.error || 'сбой'), 100);
           s3Btn.disabled = false;
           loadJobs();
+
+
           return;
         }
         s3St.textContent = 'Прошивка запущена. Ожидание перезагрузки…';
@@ -9341,6 +9377,8 @@ function initHubSidebar() {
         if (pBar) pBar.style.width = '75%';
         appendLog('sysupgrade запущен; ожидаем возвращения роутера по heartbeat (до 5 мин)…');
         loadJobs();
+
+
         pollHandle = setInterval(async () => {
           try {
             const jRes = await fetch('/api/upgrade/jobs', {cache:'no-store'}).then(x => x.json());
@@ -9351,11 +9389,15 @@ function initHubSidebar() {
               s3St.textContent = 'Прошивка подтверждена!';
               finishProgress(true, `Прошивка подтверждена! Новый boot_id: ${job.post_boot_id || 'OK'}`, 100);
               loadJobs();
+
+
             } else if (job.state === 'FAILED' || job.state === 'OFFLINE_TIMEOUT') {
               clearInterval(pollHandle); pollHandle = null;
               s3St.textContent = 'Ошибка: ' + (job.error || job.state);
               finishProgress(false, `Прошивка не подтверждена (${job.state}): ${job.error || ''}`, 100);
               loadJobs();
+
+
             }
           } catch (_) {}
         }, 3000);
@@ -23978,6 +24020,77 @@ exit 127
                 items = _bm.get_backup_coverage(conn, visible)
             self.send_json(200, {"ok": True, "items": items})
             return
+        if path.startswith("/api/router/") and path.endswith("/firmware/suggest"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 5 and parts[0] == "api" and parts[1] == "router" and parts[3] == "firmware" and parts[4] == "suggest":
+                rid = urllib.parse.unquote(parts[2])
+                if not self.router_access_allowed(rid, "A"):
+                    self.send_json(403, {"ok": False, "error": "not authorized"})
+                    return
+                try:
+                    with self.app.conn() as conn:
+                        row = get_active_router(conn, rid)
+                    if not row:
+                        self.send_json(404, {"ok": False, "error": "router not found"})
+                        return
+                    st = json.loads(row["status_json"] or "{}") if row["status_json"] else {}
+                    board = str(st.get("board") or "").strip()
+                    rel = str(st.get("release") or "").strip()
+                    q_ver = str((self.query().get("version") or [""])[0] or "").strip()
+                    ver_src = q_ver or rel
+                    m_ver = re.search(r"([0-9]+\.[0-9]+\.[0-9]+(?:-[a-z0-9]+)?)", ver_src, re.I)
+                    ver = m_ver.group(1) if m_ver else ""
+                    if not ver:
+                        ov = json.loads(urllib.request.urlopen("https://downloads.openwrt.org/releases/.latest.json", timeout=10).read().decode())
+                        ver = str(ov.get("latest") or "").strip()
+                    board_targets = {
+                        "xiaomi,redmi-router-ax6s": "mediatek/mt7622",
+                        "xiaomi,ax3200": "mediatek/mt7622",
+                        "cudy,tr3000-256mb-v1": "mediatek/filogic",
+                        "cudy,tr3000-v1": "mediatek/filogic",
+                        "cudy,wr3000u-v1": "mediatek/filogic",
+                        "glinet,gl-mt3000": "mediatek/filogic",
+                        "glinet,gl-mt6000": "mediatek/filogic",
+                        "tplink,archer-c6-v3": "ramips/mt7621",
+                    }
+                    target = str(st.get("target") or board_targets.get(board) or "").strip()
+                    if not target and int(row["ssh_entry_port"] or 0) > 0:
+                        kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                        key_file = Path(STATE_DIR) / "hub_router_ed25519"
+                        ssh_base = [
+                            "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+                            "-o", "StrictHostKeyChecking=accept-new",
+                            "-o", f"UserKnownHostsFile={kh_file}",
+                            *(["-i", str(key_file)] if key_file.is_file() else []),
+                            "-p", str(int(row["ssh_entry_port"])), "root@127.0.0.1",
+                        ]
+                        tp = subprocess.run(ssh_base + [". /etc/openwrt_release 2>/dev/null && printf '%s' \"$DISTRIB_TARGET\""], capture_output=True, text=True, timeout=12)
+                        if tp.returncode == 0 and "/" in (tp.stdout or ""):
+                            target = tp.stdout.strip()
+                    if not (board and target and ver):
+                        raise ValueError(f"Недостаточно данных: board={board!r}, target={target!r}, version={ver!r}")
+                    prof_url = f"https://downloads.openwrt.org/releases/{ver}/targets/{target}/profiles.json"
+                    pdata = json.loads(urllib.request.urlopen(prof_url, timeout=15).read().decode())
+                    profiles = pdata.get("profiles") or {}
+                    prof = profiles.get(board.replace(",", "_")) or profiles.get(board) or {}
+                    imgs = [im for im in (prof.get("images") or []) if im.get("type") == "sysupgrade"]
+                    if not imgs:
+                        raise ValueError(f"В {prof_url} не найден образ sysupgrade для {board}")
+                    im = imgs[0]
+                    fw_url = f"https://downloads.openwrt.org/releases/{ver}/targets/{target}/{im['name']}"
+                    size_mb = round(int(im.get("size") or 0) / (1024 * 1024), 2)
+                    self.send_json(200, {
+                        "ok": True,
+                        "board": board,
+                        "target": target,
+                        "target_version": f"OpenWrt {ver}",
+                        "image_url": fw_url,
+                        "expected_sha256": str(im.get("sha256") or ""),
+                        "size_mb": size_mb,
+                    })
+                except Exception as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                return
         if path.startswith("/api/router/") and path.endswith("/backups"):
             parts = path.strip("/").split("/")
             if len(parts) == 4 and parts[0] == "api" and parts[1] == "router" and parts[3] == "backups":
