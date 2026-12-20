@@ -4840,6 +4840,19 @@ def heartbeat(conn, payload):
             conn.commit()
         except Exception:
             pass
+    try:
+        import upgrade_manager as _um
+        _um.init_upgrade_db(conn)
+        pending_jobs = [j for j in _um.list_upgrade_jobs(conn, router_id=router_id, limit=5) if j.get("state") == _um.JOB_AWAITING_POSTCHECK]
+        boot_now = str((payload.get("health") or {}).get("boot_id") or payload.get("agent_boot_id") or "").strip()
+        rel_now = str(payload.get("release") or "").strip()
+        for pj in pending_jobs:
+            if boot_now and boot_now != pj.get("pre_boot_id"):
+                _um.evaluate_postcheck(conn, pj["id"], online=True, current_boot_id=boot_now, current_version=rel_now, now_ts=ts)
+        if pending_jobs:
+            conn.commit()
+    except Exception:
+        pass
     old_tachyon = router_tachyon(row)
     old_endpoint = old_tachyon.get('port', 0) if old_tachyon.get('installed') and old_tachyon.get('mode') == 'standalone' else 0
     new_endpoint = tachyon.get('port', 0) if tachyon.get('installed') and tachyon.get('mode') == 'standalone' else 0
@@ -9134,6 +9147,130 @@ function initHubSidebar() {
     event.stopPropagation();
     if (typeof window.openHubFleetHealthModal === 'function') window.openHubFleetHealthModal(btn, btn.dataset.routerId || '');
   });
+  window.openHubFirmwareUpgradeModal = async (triggerBtn, routerId) => {
+    const r = (routersCache || []).find(x => x.id === routerId) || {id: routerId, name: routerId, status: {}};
+    const st = r.status || {};
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    openModal(`Прошивка: ${r.name || routerId}`, `<div id="hubFwBody" style="max-height:74vh;overflow:auto;font-size:13px;line-height:1.5;display:grid;gap:10px;">
+      <div style="padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);">
+        <div><strong>Модель / Board:</strong> <code>${esc(st.board || st.model || 'unknown')}</code></div>
+        <div><strong>Текущая ОС:</strong> <code>${esc(st.release || 'unknown')}</code> · <strong>boot_id:</strong> <code>${esc((st.health && st.health.boot_id) || st.agent_boot_id || '—')}</code></div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button type="button" class="btn primary" id="fwStep1Btn">1. Preflight и бэкап на VPS</button>
+        <span id="fwStep1Status" style="opacity:.85;"></span>
+      </div>
+      <pre id="fwPreflightBox" hidden style="white-space:pre-wrap;background:rgba(0,0,0,.25);padding:8px;border-radius:6px;margin:0;"></pre>
+      <div style="display:grid;gap:6px;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.12);">
+        <strong>2. Выбор и проверка образа (.bin)</strong>
+        <label style="display:grid;gap:3px;"><span>URL образа (например с downloads.openwrt.org):</span><input id="fwImageUrl" type="url" placeholder="https://downloads.openwrt.org/.../sysupgrade.bin" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        <label style="display:grid;gap:3px;"><span>Или загрузить локальный файл .bin:</span><input id="fwImageFile" type="file" accept=".bin,.img,.itb"></label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <label style="display:grid;gap:3px;"><span>Ожидаемый SHA-256 (рекомендуется):</span><input id="fwExpectedSha" type="text" placeholder="64 hex символа" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+          <label style="display:grid;gap:3px;"><span>Целевая версия (опционально):</span><input id="fwTargetVer" type="text" placeholder="OpenWrt 25.12.6" style="padding:6px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.2);background:rgba(0,0,0,.2);color:inherit;"></label>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
+          <button type="button" class="btn" id="fwStep2Btn">2. Залить на роутер и проверить (sysupgrade -T)</button>
+          <span id="fwStep2Status" style="opacity:.85;"></span>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px;border-radius:8px;border:1px solid rgba(239,68,68,.35);background:rgba(239,68,68,.06);">
+        <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="fwKeepSettings" checked> Сохранить настройки при прошивке</label>
+        <button type="button" class="btn" id="fwStep3Btn" disabled style="background:#dc2626;color:#fff;border-color:#dc2626;">3. Прошить роутер (sysupgrade)</button>
+        <span id="fwStep3Status" style="opacity:.9;"></span>
+      </div>
+      <div id="fwJobsBox" style="opacity:.85;">Загрузка истории прошивок…</div>
+    </div>`, triggerBtn, 'firmware-upgrade');
+
+    let stagedJobId = 0;
+    const jobsBox = document.getElementById('fwJobsBox');
+    const loadJobs = async () => {
+      try {
+        const res = await fetch('/api/upgrade/jobs', {cache:'no-store'}).then(x => x.json());
+        const list = (res.items || []).filter(j => j.router_id === routerId).slice(0, 5);
+        jobsBox.innerHTML = list.length
+          ? '<strong>Последние задачи прошивки:</strong>' + list.map(j => `<div>#${j.id} · <b>${esc(j.state)}</b> · ${esc(j.target_version || j.source_kind)} ${j.error ? '· <span style="color:#ff7b72;">' + esc(j.error) + '</span>' : ''}</div>`).join('')
+          : 'Истории прошивок для этого роутера ещё нет.';
+      } catch (_) { jobsBox.textContent = ''; }
+    };
+    loadJobs();
+
+    const s1Btn = document.getElementById('fwStep1Btn');
+    const s1St = document.getElementById('fwStep1Status');
+    const pfBox = document.getElementById('fwPreflightBox');
+    s1Btn?.addEventListener('click', async () => {
+      s1Btn.disabled = true; s1St.textContent = 'Выполняется preflight и бэкап…';
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/preflight', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token': csrfToken},
+          body: JSON.stringify({create_backup: true})
+        }).then(x => x.json());
+        pfBox.hidden = false;
+        pfBox.textContent = JSON.stringify(res, null, 2);
+        s1St.textContent = res.ok ? 'Preflight и бэкап OK' : ('Ошибка: ' + (res.error || 'см. отчёт'));
+      } catch (e) { s1St.textContent = 'Ошибка: ' + (e.message || e); }
+      finally { s1Btn.disabled = false; }
+    });
+
+    const s2Btn = document.getElementById('fwStep2Btn');
+    const s2St = document.getElementById('fwStep2Status');
+    const s3Btn = document.getElementById('fwStep3Btn');
+    s2Btn?.addEventListener('click', async () => {
+      const urlVal = (document.getElementById('fwImageUrl')?.value || '').trim();
+      const fileObj = document.getElementById('fwImageFile')?.files?.[0];
+      if (!urlVal && !fileObj) { s2St.textContent = 'Укажите URL или выберите файл .bin'; return; }
+      s2Btn.disabled = true; s2St.textContent = 'Загрузка и проверка sysupgrade -T…';
+      try {
+        let b64 = '', fname = '';
+        if (fileObj) {
+          const buf = await fileObj.arrayBuffer();
+          const bytes = new Uint8Array(buf);
+          let bin = '';
+          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+          b64 = btoa(bin); fname = fileObj.name;
+        }
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/stage', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token': csrfToken},
+          body: JSON.stringify({
+            image_url: urlVal, image_b64: b64, filename: fname,
+            expected_sha256: (document.getElementById('fwExpectedSha')?.value || '').trim(),
+            target_version: (document.getElementById('fwTargetVer')?.value || '').trim(),
+          })
+        }).then(x => x.json());
+        if (res.ok) {
+          stagedJobId = res.job_id || 0;
+          s2St.textContent = `Образ проверен (sysupgrade -T OK, sha256=${String(res.sha256 || '').slice(0, 12)}…)`;
+          if (s3Btn) s3Btn.disabled = false;
+        } else {
+          s2St.textContent = 'Ошибка: ' + (res.error || 'проверка не пройдена');
+        }
+        loadJobs();
+      } catch (e) { s2St.textContent = 'Ошибка: ' + (e.message || e); }
+      finally { s2Btn.disabled = false; }
+    });
+
+    const s3St = document.getElementById('fwStep3Status');
+    s3Btn?.addEventListener('click', async () => {
+      if (!stagedJobId) { s3St.textContent = 'Сначала выполните шаг 2'; return; }
+      if (!confirm(`Запустить прошивку sysupgrade на ${routerId}? Роутер перезагрузится.`)) return;
+      s3Btn.disabled = true; s3St.textContent = 'Отправка команды sysupgrade…';
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/flash', {
+          method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token': csrfToken},
+          body: JSON.stringify({job_id: stagedJobId, keep_settings: Boolean(document.getElementById('fwKeepSettings')?.checked), confirm: true})
+        }).then(x => x.json());
+        s3St.textContent = res.ok ? 'Sysupgrade запущен. Ожидаем возвращения роутера с новым boot_id…' : ('Ошибка: ' + (res.error || 'сбой'));
+        loadJobs();
+      } catch (e) { s3St.textContent = 'Ошибка: ' + (e.message || e); }
+    });
+  };
+  document.addEventListener('click', event => {
+    const fwBtn = event.target.closest('[data-firmware-upgrade]');
+    if (!fwBtn || !authIsOwner()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    window.openHubFirmwareUpgradeModal(fwBtn, fwBtn.getAttribute('data-firmware-upgrade'));
+  });
   window.openHubFleetHealthModal = async (triggerBtn, focusRouterId = '') => {
     openModal('Здоровье оборудования и флот', '<div id="hubFleetHealthBody" style="max-height:70vh;overflow:auto;font-size:13px;line-height:1.5;">Загрузка телеметрии парка…</div>', triggerBtn, 'fleet-health');
     const body = document.getElementById('hubFleetHealthBody');
@@ -11658,6 +11795,7 @@ function render(list) {{
         ${{sshButton}}
         ${{wolButton}}
         ${{permissions.manage ? `<a class="btn" href="/router/${{encodeURIComponent(r.id)}}/xray-control" target="_blank" rel="noopener noreferrer">Настройки Xray</a>` : ''}}
+        ${{permissions.manage ? `<button class="btn" type="button" data-firmware-upgrade="${{escapeAttr(r.id)}}">Прошивка</button>` : ''}}
         ${{permissions.config ? `<a class="btn" href="${{escapeAttr(r.config_url)}}">OpenWrt config</a>` : '<span class="btn disabled">OpenWrt config</span>'}}
         ${{renderVpsHostSettings(r)}}
         ${{permissions.delete ? `<button class="btn deleteRouterButton" data-delete="${{escapeAttr(r.id)}}">Удалить</button>` : '<span class="btn disabled deleteRouterButton">Удалить</span>'}}
@@ -11912,6 +12050,7 @@ render = function(list) {{
         ${{wolButton}}
         ${{notesButton}}
         ${{permissions.manage ? `<a class="btn" href="/router/${{encodeURIComponent(r.id)}}/xray-control" target="_blank" rel="noopener noreferrer">Настройки Xray</a>` : ''}}
+        ${{permissions.manage ? `<button class="btn" type="button" data-firmware-upgrade="${{escapeAttr(r.id)}}">Прошивка</button>` : ''}}
         ${{permissions.config ? `<a class="btn" href="${{escapeAttr(r.config_url)}}">OpenWrt config</a>` : '<span class="btn disabled">OpenWrt config</span>'}}
         ${{renderVpsHostSettings(r)}}
         ${{permissions.delete ? `<button class="btn deleteRouterButton" data-delete="${{escapeAttr(r.id)}}">Удалить</button>` : '<span class="btn disabled deleteRouterButton">Удалить</span>'}}
@@ -24539,6 +24678,159 @@ exit 127
             return
         if path.startswith("/router/") and path.endswith("/notes"):
             self.router_notes_submit(self.router_id_from_path("/router/"))
+            return
+        if path.startswith("/api/router/") and path.endswith("/firmware/preflight"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                payload = self.read_payload()
+                create_bak = bool(payload.get("create_backup", True))
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                ssh_port = int(row["ssh_entry_port"] or 0)
+                if ssh_port <= 0:
+                    self.send_json(400, {"ok": False, "error": "SSH reverse tunnel port is not configured"})
+                    return
+                st = json.loads(row["status_json"] or "{}") if row["status_json"] else {}
+                ssh_base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-p", str(ssh_port), "root@127.0.0.1"]
+                pf_proc = subprocess.run(ssh_base + ["owrt-remote backup-preflight"], capture_output=True, text=True, timeout=25)
+                if pf_proc.returncode != 0:
+                    self.send_json(400, {"ok": False, "error": "SSH preflight failed: " + (pf_proc.stderr or pf_proc.stdout).strip()})
+                    return
+                preflight_cli = json.loads((pf_proc.stdout or "{}").strip().splitlines()[-1])
+                backup_info = None
+                if create_bak:
+                    b_proc = subprocess.run(ssh_base + ["owrt-remote backup-create /tmp/owrt-pre-upgrade.tar.gz"], capture_output=True, text=True, timeout=60)
+                    if b_proc.returncode != 0:
+                        self.send_json(400, {"ok": False, "error": "Backup failed: " + (b_proc.stderr or b_proc.stdout).strip()})
+                        return
+                    b_json = json.loads((b_proc.stdout or "{}").strip().splitlines()[-1])
+                    b_dir = Path(STATE_DIR) / "backups" / clean_router_id(router_id)
+                    b_dir.mkdir(parents=True, exist_ok=True)
+                    b_file = b_dir / f"pre-upgrade-{int(time.time())}.tar.gz"
+                    dl_proc = subprocess.run(ssh_base + ["cat /tmp/owrt-pre-upgrade.tar.gz"], capture_output=True, timeout=60)
+                    if dl_proc.returncode != 0 or not dl_proc.stdout:
+                        self.send_json(400, {"ok": False, "error": "Failed to download backup from router"})
+                        return
+                    b_file.write_bytes(dl_proc.stdout)
+                    subprocess.run(ssh_base + ["rm -f /tmp/owrt-pre-upgrade.tar.gz"], capture_output=True, timeout=15)
+                    import backup_manager as _bm
+                    with self.app.conn() as conn:
+                        backup_info = _bm.register_backup_artifact(conn, router_id, str(b_file), kind="pre_upgrade", label="pre-upgrade", expected_sha256=b_json.get("sha256"))
+                        conn.commit()
+                self.send_json(200, {
+                    "ok": True,
+                    "router_id": router_id,
+                    "board": st.get("board") or st.get("model") or "",
+                    "release": st.get("release") or "",
+                    "boot_id": (st.get("health") or {}).get("boot_id") or st.get("agent_boot_id") or "",
+                    "preflight": preflight_cli,
+                    "backup": backup_info,
+                })
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/firmware/stage"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                payload = self.read_payload()
+                image_url = str(payload.get("image_url") or "").strip()
+                image_b64 = str(payload.get("image_b64") or "").strip()
+                expected_sha = str(payload.get("expected_sha256") or "").strip().lower()
+                target_ver = str(payload.get("target_version") or "").strip()
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                ssh_port = int(row["ssh_entry_port"] or 0)
+                if ssh_port <= 0:
+                    self.send_json(400, {"ok": False, "error": "SSH reverse tunnel port is not configured"})
+                    return
+                st = json.loads(row["status_json"] or "{}") if row["status_json"] else {}
+                tmp_fw = Path("/tmp") / f"owrt-fw-{clean_router_id(router_id)}-{int(time.time())}.bin"
+                try:
+                    if image_b64:
+                        raw_bytes = base64.b64decode(image_b64)
+                        tmp_fw.write_bytes(raw_bytes)
+                        src_kind = "custom"
+                    elif image_url:
+                        if not image_url.startswith(("https://", "http://")):
+                            raise ValueError("URL образа должен начинаться с https:// или http://")
+                        req = urllib.request.Request(image_url, headers={"User-Agent": "OWRT-Hub/201"})
+                        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp_fw, "wb") as out_f:
+                            while True:
+                                chunk = resp.read(65536)
+                                if not chunk:
+                                    break
+                                out_f.write(chunk)
+                        src_kind = "official" if "openwrt.org" in image_url else "custom_url"
+                    else:
+                        raise ValueError("Нужен image_url или image_b64")
+                    actual_sha = hashlib.sha256(tmp_fw.read_bytes()).hexdigest().lower()
+                    if expected_sha and actual_sha != expected_sha:
+                        raise ValueError(f"SHA-256 не совпадает: expected={expected_sha}, actual={actual_sha}")
+                    ssh_base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-p", str(ssh_port), "root@127.0.0.1"]
+                    with open(tmp_fw, "rb") as fw_in:
+                        up_proc = subprocess.run(ssh_base + ["cat > /tmp/owrt-upgrade-firmware.bin"], stdin=fw_in, capture_output=True, timeout=180)
+                    if up_proc.returncode != 0:
+                        raise ValueError("Не удалось загрузить образ на роутер: " + (up_proc.stderr or b"").decode("utf-8", "replace"))
+                    test_proc = subprocess.run(
+                        ssh_base + [f"sha256sum /tmp/owrt-upgrade-firmware.bin | awk '{{print $1}}' && sysupgrade -T /tmp/owrt-upgrade-firmware.bin"],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                    if test_proc.returncode != 0 or actual_sha not in (test_proc.stdout or "").lower():
+                        raise ValueError("Проверка образа (sha256 / sysupgrade -T) не пройдена: " + (test_proc.stderr or test_proc.stdout).strip())
+                    import upgrade_manager as _um
+                    with self.app.conn() as conn:
+                        job = _um.create_upgrade_job(
+                            conn, router_id, source_kind=src_kind, target_version=target_ver,
+                            image_board=str(st.get("board") or ""), image_sha256=actual_sha,
+                            pre_boot_id=str((st.get("health") or {}).get("boot_id") or st.get("agent_boot_id") or ""),
+                            preflight_result={"ok": True, "sysupgrade_test": "ok"},
+                        )
+                        conn.execute("update upgrade_jobs set state = ? where id = ?", (_um.JOB_STAGED, job["job_id"]))
+                        conn.commit()
+                    self.send_json(200, {"ok": True, "job_id": job["job_id"], "sha256": actual_sha, "state": "STAGED"})
+                finally:
+                    tmp_fw.unlink(missing_ok=True)
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/firmware/flash"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                payload = self.read_payload()
+                job_id = int(payload.get("job_id") or 0)
+                if not payload.get("confirm") or job_id <= 0:
+                    raise ValueError("Требуется confirm=true и корректный job_id")
+                keep_flag = "" if payload.get("keep_settings", True) else "-n "
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                ssh_port = int(row["ssh_entry_port"] or 0)
+                ssh_base = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-p", str(ssh_port), "root@127.0.0.1"]
+                cmd = f"[ -s /tmp/owrt-upgrade-firmware.bin ] && ( /etc/init.d/podkop stop 2>/dev/null || true; /etc/init.d/sing-box stop 2>/dev/null || true; nohup sh -c 'sleep 2; sysupgrade {keep_flag}/tmp/owrt-upgrade-firmware.bin' >/dev/null 2>&1 & )"
+                fl_proc = subprocess.run(ssh_base + [cmd], capture_output=True, text=True, timeout=20)
+                if fl_proc.returncode != 0:
+                    raise ValueError("Не удалось запустить sysupgrade: " + (fl_proc.stderr or fl_proc.stdout).strip())
+                import upgrade_manager as _um
+                with self.app.conn() as conn:
+                    _um.mark_sysupgrade_dispatched(conn, job_id)
+                    conn.commit()
+                self.send_json(200, {"ok": True, "job_id": job_id, "state": "AWAITING_POSTCHECK"})
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
             return
         if path.startswith("/api/router/") and path.endswith("/delete"):
             router_id = urllib.parse.unquote(path.split("/")[3])
