@@ -1247,6 +1247,7 @@ do_configure() {
 
 do_update() {
 	info "Обновляю $APP_NAME ($INSTALLER_VERSION) с сохранением настроек..."
+	RESET_LOGIN=0
 	load_env_file
 	apply_mode_defaults
 	if [ "$OWRT_REMOTE_TLS_MODE" = "sni-mux" ]; then
