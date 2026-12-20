@@ -88,20 +88,23 @@ tar -xzf /tmp/owrt-vps-local.tar.gz -C /tmp/owrt-repo-src
 rm -f /tmp/owrt-vps-local.tar.gz
 find /tmp/owrt-repo-src -type f \( -name '*.sh' -o -name '*.py' \) -exec sed -i 's/\r$//' {} +
 
-pkill -f '/tmp/owrt-repo-src' 2>/dev/null || true
+rm -f /tmp/owrt-http-port
 python3 - <<'PY' &
 import functools, http.server, socketserver
 class ReuseTCPServer(socketserver.TCPServer):
     allow_reuse_address = True
 handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory='/tmp/owrt-repo-src')
-with ReuseTCPServer(('127.0.0.1', 18999), handler) as httpd:
+with ReuseTCPServer(('127.0.0.1', 0), handler) as httpd:
+    with open('/tmp/owrt-http-port', 'w') as pf:
+        pf.write(str(httpd.server_address[1]))
     httpd.serve_forever()
 PY
 SRV_PID=\$!
-trap 'kill \$SRV_PID 2>/dev/null || true; rm -rf /tmp/owrt-repo-src' EXIT
-sleep 1
+trap 'kill \$SRV_PID 2>/dev/null || true; rm -rf /tmp/owrt-repo-src /tmp/owrt-http-port' EXIT
+for _i in 1 2 3 4 5 6 7 8 9 10; do [ -s /tmp/owrt-http-port ] && break; sleep 0.2; done
+HTTP_PORT=\$(cat /tmp/owrt-http-port)
 
-export RAW_URL='http://127.0.0.1:18999'
+export RAW_URL="http://127.0.0.1:\$HTTP_PORT"
 export OWRT_REMOTE_PORT='$HubPort'
 export OWRT_REMOTE_TLS_MODE='$TlsMode'
 export AUTO_HTTPS='$autoHttps'
