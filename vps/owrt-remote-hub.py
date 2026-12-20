@@ -9211,6 +9211,9 @@ function initHubSidebar() {
           <div id="fwProgressBar" style="height:100%;width:10%;background:#38bdf8;transition:width .35s ease,background-color .25s ease;"></div>
         </div>
         <div id="fwProgressLog" style="max-height:110px;overflow:auto;font-size:12px;opacity:.88;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;"></div>
+        <div id="fwProgressActions" hidden style="display:flex;gap:8px;justify-content:flex-end;margin-top:4px;">
+          <button type="button" class="btn btn-xs" id="fwAbortBtn" style="background:#b91c1c;color:#fff;border:1px solid #f87171;">Прервать</button>
+        </div>
       </div>
       <div id="fwJobsBox" style="opacity:.85;">Загрузка истории прошивок…</div>
     </div>`, triggerBtn, 'firmware-upgrade');
@@ -9410,6 +9413,38 @@ function initHubSidebar() {
     });
 
     const s3St = document.getElementById('fwStep3Status');
+    const pActions = document.getElementById('fwProgressActions');
+    const abortBtn = document.getElementById('fwAbortBtn');
+    const closeDialogBtn = Array.from(dialog.querySelectorAll('button')).find(b => /закрыть/i.test((b.textContent || '').trim()));
+    const setDialogCloseLocked = locked => {
+      if (!closeDialogBtn) return;
+      closeDialogBtn.disabled = Boolean(locked);
+      closeDialogBtn.style.opacity = locked ? '0.45' : '';
+      closeDialogBtn.style.pointerEvents = locked ? 'none' : '';
+    };
+    abortBtn?.addEventListener('click', async () => {
+      if (!confirm('ВНИМАНИЕ! Если sysupgrade уже начал запись во flash-память роутера, прерывание может привести к повреждению прошивки (brick). Попытаться остановить процесс (если прошивка ещё не началась) и прекратить ожидание?')) return;
+      abortBtn.disabled = true;
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/abort', {
+          method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({job_id: stagedJobId})
+        }).then(x => x.json());
+        if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
+        setDialogCloseLocked(false);
+        if (pActions) pActions.hidden = true;
+        s3St.textContent = 'Прервано';
+        finishProgress(false, res.note || res.output || 'Ожидание прервано пользователем.', 100);
+        loadJobs();
+      } catch (e) {
+        if (pollHandle) { clearInterval(pollHandle); pollHandle = null; }
+        setDialogCloseLocked(false);
+        if (pActions) pActions.hidden = true;
+        finishProgress(false, 'Ошибка прерывания: ' + (e.message || e), 100);
+      } finally {
+        abortBtn.disabled = false;
+      }
+    });
     s3Btn?.addEventListener('click', async () => {
       if (!stagedJobId) { s3St.textContent = 'Сначала выполните шаг 2'; return; }
       if (!confirm(`Запустить прошивку sysupgrade на ${routerId}? Роутер перезагрузится.`)) return;
@@ -9430,6 +9465,8 @@ function initHubSidebar() {
           return;
         }
         s3St.textContent = 'Прошивка запущена. Ожидание перезагрузки…';
+        setDialogCloseLocked(true);
+        if (pActions) pActions.hidden = false;
         if (pTitle) pTitle.textContent = 'Роутер прошивается и перезагружается… Ожидаем новый boot_id';
         if (pBar) pBar.style.width = '75%';
         appendLog('sysupgrade запущен; ожидаем возвращения роутера по heartbeat (до 5 мин)…');
@@ -9443,13 +9480,17 @@ function initHubSidebar() {
             if (!job) return;
             if (job.state === 'VERIFIED') {
               clearInterval(pollHandle); pollHandle = null;
+              setDialogCloseLocked(false);
+              if (pActions) pActions.hidden = true;
               s3St.innerHTML = '<span style="color:#22c55e;font-weight:700;">✓ OK</span>';
               finishProgress(true, `Прошивка подтверждена! Новый boot_id: ${job.post_boot_id || 'OK'}`, 100);
               loadJobs();
 
 
-            } else if (job.state === 'FAILED' || job.state === 'OFFLINE_TIMEOUT') {
+            } else if (job.state === 'FAILED' || job.state === 'OFFLINE_TIMEOUT' || job.state === 'CANCELLED') {
               clearInterval(pollHandle); pollHandle = null;
+              setDialogCloseLocked(false);
+              if (pActions) pActions.hidden = true;
               s3St.textContent = 'Ошибка: ' + (job.error || job.state);
               finishProgress(false, `Прошивка не подтверждена (${job.state}): ${job.error || ''}`, 100);
               loadJobs();
@@ -25261,6 +25302,51 @@ exit 127
                     _um.mark_sysupgrade_dispatched(conn, job_id)
                     conn.commit()
                 self.send_json(200, {"ok": True, "job_id": job_id, "state": "AWAITING_POSTCHECK"})
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/firmware/abort"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                payload = self.read_payload()
+                job_id = int(payload.get("job_id") or 0)
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                ssh_stopped = False
+                note = "Ожидание остановлено пользователем."
+                if row and int(row["ssh_entry_port"] or 0) > 0:
+                    ssh_port = int(row["ssh_entry_port"])
+                    kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+                    key_file = Path(STATE_DIR) / "hub_router_ed25519"
+                    ssh_base = [
+                        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5",
+                        "-o", "StrictHostKeyChecking=accept-new",
+                        "-o", f"UserKnownHostsFile={kh_file}",
+                        *(["-i", str(key_file)] if key_file.is_file() else []),
+                        "-p", str(ssh_port), "root@127.0.0.1",
+                    ]
+                    try:
+                        ab_proc = subprocess.run(
+                            ssh_base + ["[ -s /tmp/owrt-sysupgrade.pid ] && kill $(cat /tmp/owrt-sysupgrade.pid) 2>/dev/null && echo STOPPED || true"],
+                            capture_output=True, text=True, timeout=8,
+                        )
+                        if ab_proc.returncode == 0 and "STOPPED" in (ab_proc.stdout or ""):
+                            ssh_stopped = True
+                            note = "Процесс подготовки sysupgrade остановлен до начала записи."
+                        elif ab_proc.returncode != 0:
+                            note = "Роутер уже недоступен по SSH (прошивка/перезагрузка в процессе). Ожидание в панели остановлено."
+                    except Exception:
+                        note = "Роутер уже недоступен по SSH (прошивка/перезагрузка в процессе). Ожидание в панели остановлено."
+                if job_id > 0:
+                    with self.app.conn() as conn:
+                        conn.execute(
+                            "update upgrade_jobs set state = 'CANCELLED', error = ?, updated_at = ? where id = ? and state = 'AWAITING_POSTCHECK'",
+                            (note, int(time.time()), job_id),
+                        )
+                        conn.commit()
+                self.send_json(200, {"ok": True, "ssh_stopped": ssh_stopped, "note": note})
             except Exception as exc:
                 self.send_json(400, {"ok": False, "error": str(exc)})
             return
