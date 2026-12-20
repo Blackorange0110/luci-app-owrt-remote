@@ -359,39 +359,64 @@ configure_wizard() {
 		info "Терминал недоступен. Использую заданные параметры и стандартные значения."
 		OWRT_REMOTE_DOMAIN="${OWRT_REMOTE_DOMAIN:-$(detect_public_vps_host)}"
 	else
-		info "Как открыть панель Hub?"
-		info "  1. Настроить HTTPS на этом VPS (рекомендуется для первой установки)."
-		info "  2. Использовать HTTPS и Reality на порту 443. Нужны два домена."
-		info "  3. Использовать уже настроенный обратный прокси, например Caddy или Nginx Proxy Manager."
-		info "  4. Открыть панель по HTTP для локальной проверки."
-		default_mode=1
-		case "${OWRT_REMOTE_TLS_MODE:-managed}" in
-			sni-mux) default_mode=2 ;;
-			external) default_mode=3 ;;
-			none) default_mode=4 ;;
-		esac
-		case "$(prompt 'Выберите режим, Enter принимает значение в скобках' "$default_mode")" in
-			1|managed) OWRT_REMOTE_TLS_MODE=managed ;;
-			2|sni-mux) OWRT_REMOTE_TLS_MODE=sni-mux ;;
-			3|external) OWRT_REMOTE_TLS_MODE=external ;;
-			4|none) OWRT_REMOTE_TLS_MODE=none ;;
-			*) die "Выберите режим от 1 до 4 и запустите установщик снова. Файлы Hub ещё не изменены." ;;
-		esac
-		case "$OWRT_REMOTE_TLS_MODE" in
-			managed|sni-mux)
-				info "Откройте в firewall провайдера TCP 80 для выдачи сертификата и TCP 443 для панели."
-				info "Если используете домен, заранее направьте его DNS-записи на этот VPS."
-				;;
-		esac
-		address_default="${OWRT_REMOTE_DOMAIN:-$(detect_public_vps_host)}"
-		[ "$OWRT_REMOTE_TLS_MODE" != "sni-mux" ] || address_default="${OWRT_REMOTE_DOMAIN:-}"
-		OWRT_REMOTE_DOMAIN="$(prompt 'Адрес панели без https:// и без пути' "$address_default")"
-		case "$OWRT_REMOTE_TLS_MODE" in
-			sni-mux)
-				info "Укажите второй домен. Он тоже должен вести на этот VPS."
-				OWRT_REMOTE_CAMO_DOMAIN="$(prompt 'Отдельный домен для Reality' "${OWRT_REMOTE_CAMO_DOMAIN:-}")"
-				;;
-		esac
+		reconfigure=1
+		if [ -r "$HUB_ENV" ] && [ -n "${OWRT_REMOTE_DOMAIN:-}" ]; then
+			info ""
+			info "Обнаружена существующая установка OWRT Hub ($HUB_ENV):"
+			info "  Режим:  ${OWRT_REMOTE_TLS_MODE:-managed}"
+			info "  Панель: ${OWRT_REMOTE_DOMAIN}"
+			[ -z "${OWRT_REMOTE_CAMO_DOMAIN:-}" ] || info "  Заглушка (Reality SNI): ${OWRT_REMOTE_CAMO_DOMAIN}"
+			info ""
+			info "Выберите действие:"
+			info "  1. Обновить OWRT Hub с сохранением текущих настроек (рекомендуется)"
+			info "  2. Перенастроить режим работы и домены"
+			case "$(prompt 'Ваш выбор (1 или 2)' '1')" in
+				1) reconfigure=0 ;;
+				2) reconfigure=1 ;;
+				*) die "Выберите 1 или 2 и запустите установщик снова." ;;
+			esac
+		fi
+		if [ "$reconfigure" = "1" ]; then
+			info ""
+			info "Выберите вариант установки OWRT Hub:"
+			info "  1. Всё на 443 порту — Stealth (self-steal & self-sni, рекомендуется)"
+			info "     Наружу открыт только 443 (и 80 для ACME); Xray скрыт за Reality и живым сайтом. Нужны 2 домена."
+			info "  2. Стандартный HTTPS (managed)"
+			info "     Панель на 443, туннель Xray на отдельном порту 8445. Подходит для 1 домена или IP."
+			info "  3. За внешним reverse-proxy (external)"
+			info "     Панель за уже работающим Caddy / Nginx Proxy Manager / Traefik."
+			info "  4. Локальная проверка по HTTP (none)"
+			info "     Только 127.0.0.1:8088 для доступа через SSH-туннель (без открытия портов)."
+			default_mode=1
+			case "${OWRT_REMOTE_TLS_MODE:-sni-mux}" in
+				sni-mux) default_mode=1 ;;
+				managed) default_mode=2 ;;
+				external) default_mode=3 ;;
+				none) default_mode=4 ;;
+			esac
+			case "$(prompt 'Выберите вариант (1-4), Enter принимает значение в скобках' "$default_mode")" in
+				1|sni-mux) OWRT_REMOTE_TLS_MODE=sni-mux ;;
+				2|managed) OWRT_REMOTE_TLS_MODE=managed ;;
+				3|external) OWRT_REMOTE_TLS_MODE=external ;;
+				4|none) OWRT_REMOTE_TLS_MODE=none ;;
+				*) die "Выберите вариант от 1 до 4 и запустите установщик снова. Файлы Hub ещё не изменены." ;;
+			esac
+			case "$OWRT_REMOTE_TLS_MODE" in
+				managed|sni-mux)
+					info "Откройте в firewall провайдера TCP 80 (для Let's Encrypt) и TCP 443."
+					info "Заранее направьте DNS A-записи доменов на IP этого VPS."
+					;;
+			esac
+			address_default="${OWRT_REMOTE_DOMAIN:-$(detect_public_vps_host)}"
+			[ "$OWRT_REMOTE_TLS_MODE" != "sni-mux" ] || address_default="${OWRT_REMOTE_DOMAIN:-}"
+			OWRT_REMOTE_DOMAIN="$(prompt 'Домен панели (без https:// и без пути)' "$address_default")"
+			case "$OWRT_REMOTE_TLS_MODE" in
+				sni-mux)
+					info "Укажите второй домен для Reality (self-sni) и живого сайта-заглушки."
+					OWRT_REMOTE_CAMO_DOMAIN="$(prompt 'Домен-заглушка (Reality SNI)' "${OWRT_REMOTE_CAMO_DOMAIN:-}")"
+					;;
+			esac
+		fi
 	fi
 	apply_mode_defaults
 	validate_sni_mux_domains
