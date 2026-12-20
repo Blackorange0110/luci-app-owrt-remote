@@ -1491,6 +1491,20 @@ public final class MainActivity extends Activity {
     kv(stats, "Flash", str(s, "flash", "—"));
     kv(stats, "Температура", str(s, "temperature", "—"));
     kv(stats, "Нагрузка", str(s, "load", "—"));
+    JSONObject hh = s.optJSONObject("health");
+    if (hh != null) {
+      kv(stats, "Здоровье", hh.optString("status", "UNKNOWN"));
+      if (!hh.isNull("overlay_used_pct"))
+        kv(stats, "Overlay", String.format(java.util.Locale.US, "%.0f%%", hh.optDouble("overlay_used_pct")));
+    }
+    JSONObject pk = s.optJSONObject("podkop");
+    if (pk != null && pk.optBoolean("installed")) {
+      kv(stats, "Podkop", pk.optBoolean("direct_bug") ? "DIRECT_BUG" : (pk.optBoolean("singbox_up") ? "OK" : "Остановлен"));
+    }
+    JSONObject ts = s.optJSONObject("tailscale");
+    if (ts != null && ts.optBoolean("installed")) {
+      kv(stats, "Tailscale", ts.optString("state", "Установлен"));
+    }
     add(stats);
     space(18);
     if (p.optBoolean("manage"))
@@ -1533,6 +1547,24 @@ public final class MainActivity extends Activity {
           "OpenWrt config",
           "Команды подключения и конфигурация",
           () -> tool("config", selected()));
+    if (p.optBoolean("admin"))
+      action(
+          "history",
+          "Здоровье и Podkop",
+          "NAND/UBIFS, Overlay, перезагрузки и лечение Podkop",
+          () -> tool("health", selected()));
+    if (owner()) {
+      action(
+          "router",
+          "Прошивка (sysupgrade)",
+          "Preflight, бэкап, прошивка и ImageBuilder",
+          () -> tool("firmware", selected()));
+      action(
+          "wifi",
+          "Каналы управления",
+          "Резервный Reverse SSH на дополнительный VPS",
+          () -> tool("channels", selected()));
+    }
     if (p.optBoolean("manage"))
       action("settings", "Настройки роутера", "Изменить имя", () -> rename(selected()));
     schedule();
@@ -1614,6 +1646,42 @@ public final class MainActivity extends Activity {
     c.addView(ui.body(text));
     add(c);
     space(14);
+  }
+
+  private void showFleetHealthOverview() {
+    call(
+        client -> {
+          JSONObject out = new JSONObject();
+          out.put("hh", client.get("/api/hardware-health/overview"));
+          out.put("mac", client.get("/api/fleet/mac-duplicates"));
+          out.put("mesh", client.get("/api/fleet/mesh-topology"));
+          return out;
+        },
+        res -> {
+          StringBuilder sb = new StringBuilder();
+          JSONArray items = res.optJSONObject("hh") == null ? null : res.optJSONObject("hh").optJSONArray("items");
+          sb.append("Здоровье устройств:\n");
+          if (items == null || items.length() == 0) {
+            sb.append("• Нет данных\n");
+          } else {
+            for (int i = 0; i < items.length(); i++) {
+              JSONObject it = items.optJSONObject(i);
+              sb.append("• ").append(it.optString("router_id")).append(": ")
+                  .append(it.optString("effective_status", it.optString("status", "UNKNOWN")));
+              if (!it.optString("reason").isEmpty()) sb.append(" (").append(it.optString("reason")).append(")");
+              sb.append("\n");
+            }
+          }
+          JSONArray macs = res.optJSONObject("mac") == null ? null : res.optJSONObject("mac").optJSONArray("groups");
+          sb.append("\nКонфликты MAC: ").append(macs == null ? 0 : macs.length()).append("\n");
+          JSONArray mesh = res.optJSONObject("mesh") == null ? null : res.optJSONObject("mesh").optJSONArray("items");
+          sb.append("Mesh-узлов: ").append(mesh == null ? 0 : mesh.length());
+          new AlertDialog.Builder(this)
+              .setTitle("Здоровье и флот")
+              .setMessage(sb.toString().trim())
+              .setPositiveButton("Закрыть", null)
+              .show();
+        });
   }
 
   private void rename(JSONObject r) {
@@ -1858,6 +1926,8 @@ public final class MainActivity extends Activity {
       actions.add(() -> settingsTool("vpsXray"));
       management.add("Группы роутеров");
       actions.add(() -> settingsTool("groups"));
+      management.add("Здоровье и флот");
+      actions.add(this::showFleetHealthOverview);
     }
     if (!management.isEmpty())
       menuSection(

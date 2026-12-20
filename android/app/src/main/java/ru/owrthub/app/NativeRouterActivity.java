@@ -238,6 +238,15 @@ public final class NativeRouterActivity extends Activity {
       case "config":
         buildConfig();
         break;
+      case "health":
+        NativeAdvancedTools.buildHealth(this, ui, content, api, routerId, router, network, handler);
+        break;
+      case "firmware":
+        NativeAdvancedTools.buildFirmware(this, ui, content, api, routerId, router, network, handler);
+        break;
+      case "channels":
+        NativeAdvancedTools.buildChannels(this, ui, content, api, routerId, network, handler);
+        break;
     }
     updateControls();
   }
@@ -254,8 +263,10 @@ public final class NativeRouterActivity extends Activity {
         return "Конфигурация OpenWrt";
       case "vps":
         return "Терминал VPS";
-      default:
+      case "ssh":
         return "SSH-консоль";
+      default:
+        return NativeAdvancedTools.titleFor(tool);
     }
   }
 
