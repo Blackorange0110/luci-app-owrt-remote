@@ -9148,7 +9148,7 @@ function initHubSidebar() {
     if (typeof window.openHubFleetHealthModal === 'function') window.openHubFleetHealthModal(btn, btn.dataset.routerId || '');
   });
   window.openHubFirmwareUpgradeModal = async (triggerBtn, routerId) => {
-    const r = (routersCache || []).find(x => x.id === routerId) || {id: routerId, name: routerId, status: {}};
+    const r = (window.ROUTERS || []).find(x => x.id === routerId) || {id: routerId, name: routerId, status: {}};
     const st = r.status || {};
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     openModal(`Прошивка: ${r.name || routerId}`, `<div id="hubFwBody" style="max-height:74vh;overflow:auto;font-size:13px;line-height:1.5;display:grid;gap:10px;">
@@ -9202,7 +9202,7 @@ function initHubSidebar() {
       s1Btn.disabled = true; s1St.textContent = 'Выполняется preflight и бэкап…';
       try {
         const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/preflight', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token': csrfToken},
+          method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({create_backup: true})
         }).then(x => x.json());
         pfBox.hidden = false;
@@ -9230,7 +9230,7 @@ function initHubSidebar() {
           b64 = btoa(bin); fname = fileObj.name;
         }
         const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/stage', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token': csrfToken},
+          method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({
             image_url: urlVal, image_b64: b64, filename: fname,
             expected_sha256: (document.getElementById('fwExpectedSha')?.value || '').trim(),
@@ -9256,7 +9256,7 @@ function initHubSidebar() {
       s3Btn.disabled = true; s3St.textContent = 'Отправка команды sysupgrade…';
       try {
         const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/firmware/flash', {
-          method: 'POST', headers: {'Content-Type':'application/json','X-CSRF-Token': csrfToken},
+          method: 'POST', headers: {'Content-Type':'application/json'},
           body: JSON.stringify({job_id: stagedJobId, keep_settings: Boolean(document.getElementById('fwKeepSettings')?.checked), confirm: true})
         }).then(x => x.json());
         s3St.textContent = res.ok ? 'Sysupgrade запущен. Ожидаем возвращения роутера с новым boot_id…' : ('Ошибка: ' + (res.error || 'сбой'));
