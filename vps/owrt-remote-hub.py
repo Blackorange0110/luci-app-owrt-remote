@@ -9175,7 +9175,7 @@ function initHubSidebar() {
         </div>
         <div id="fwSuggestHint" style="font-size:12px;opacity:.8;">Подбор официального образа по модели…</div>
         <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px;">
-          <button type="button" class="btn" id="fwStep2Btn">2. Залить на роутер и проверить (sysupgrade -T)</button>
+          <button type="button" class="btn" id="fwStep2Btn" style="background:#0284c7;color:#fff;border:1px solid #38bdf8;font-weight:600;">2. Залить на роутер и проверить (sysupgrade -T)</button>
           <span id="fwStep2Status" style="opacity:.85;"></span>
         </div>
         <details style="margin-top:6px;padding:8px 10px;border-radius:6px;background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.16);">
