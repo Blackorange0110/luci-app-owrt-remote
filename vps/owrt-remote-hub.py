@@ -9613,7 +9613,7 @@ function initHubSidebar() {
       ]);
       const items = Array.isArray(hhRes.items) ? hhRes.items : [];
       const macGroups = Array.isArray(macRes.groups) ? macRes.groups : [];
-      const meshItems = Array.isArray(meshRes.items) ? meshRes.items : [];
+      const meshItems = (Array.isArray(meshRes.items) ? meshRes.items : []).filter(m => m && m.mesh && Array.isArray(m.mesh.interfaces) && m.mesh.interfaces.length > 0);
       const bakItems = Array.isArray(bakRes.items) ? bakRes.items : [];
       let htmlOut = '<h4 style="margin:0 0 8px;">Состояние накопителей и ресурсов (Hardware Health)</h4>';
       if (!items.length) {
@@ -9641,7 +9641,7 @@ function initHubSidebar() {
         : '<p style="color:#22c55e;margin:0 0 10px;">Конфликтов MAC-адресов в сегментах не обнаружено.</p>';
       htmlOut += `<h4 style="margin:10px 0 6px;">Mesh-топология (${meshItems.length})</h4>`;
       htmlOut += meshItems.length
-        ? `<pre style="white-space:pre-wrap;background:rgba(0,0,0,.25);padding:8px;border-radius:6px;">${esc(JSON.stringify(meshItems, null, 2))}</pre>`
+        ? `<div style="display:grid;gap:4px;">${meshItems.map(m => `<div><code>${esc(m.router_id)}</code> · STP=${esc(m.mesh.stp_state)} · ${m.mesh.interfaces.map(i => `${esc(i.ifname || 'mesh')}: ESTAB=${esc(i.estab ?? i.peers ?? 0)}`).join(', ')}</div>`).join('')}</div>`
         : '<p style="opacity:.75;margin:0 0 10px;">Нет активных mesh-интерфейсов.</p>';
       htmlOut += `<h4 style="margin:10px 0 6px;">Покрытие бэкапов (${bakItems.length})</h4>`;
       htmlOut += bakItems.length
@@ -24234,8 +24234,9 @@ exit 127
                 profile = self.current_account_profile()
                 for r in self.visible_routers(conn, profile):
                     st = r.get("status") if isinstance(r.get("status"), dict) else {}
-                    if isinstance(st.get("mesh"), dict):
-                        items.append({"router_id": r["id"], "online": bool(r.get("online")), "mesh": st["mesh"]})
+                    mesh_obj = st.get("mesh")
+                    if isinstance(mesh_obj, dict) and len(mesh_obj.get("interfaces") or []) > 0:
+                        items.append({"router_id": r["id"], "online": bool(r.get("online")), "mesh": mesh_obj})
             self.send_json(200, {"ok": True, "items": items})
             return
         if path == "/api/upgrade/jobs":
