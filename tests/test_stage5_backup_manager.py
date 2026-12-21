@@ -87,6 +87,25 @@ class Stage5BackupManagerTests(unittest.TestCase):
         self.assertIn('backup.sh', (ROOT / 'install.sh').read_text(encoding='utf-8'))
         self.assertIn('backup.sh', (ROOT / 'uninstall.sh').read_text(encoding='utf-8'))
 
+    def test_rotation_keeps_initial_and_last_five(self):
+        with tempfile.TemporaryDirectory() as td:
+            conn = sqlite3.connect(':memory:')
+            conn.row_factory = sqlite3.Row
+            paths = []
+            for idx in range(7):
+                p = Path(td) / f'bak-{idx}.tar.gz'
+                self._make_tar_gz(p)
+                paths.append(p)
+                kind = 'auto_initial' if idx == 0 else 'auto_periodic'
+                bm.register_backup_artifact(conn, 'r-rot', p, kind=kind, created_at=1000 + idx * 10, keep_last=5)
+            items = bm.get_router_backups(conn, 'r-rot')
+            kept_kinds_ts = [(it['kind'], it['created_at']) for it in items]
+            self.assertEqual(len(items), 6)  # auto_initial + 5 newest
+            self.assertIn(('auto_initial', 1000), kept_kinds_ts)
+            self.assertFalse(paths[1].exists())
+            self.assertTrue(paths[0].exists())
+            self.assertTrue(paths[6].exists())
+
 
 if __name__ == '__main__':
     unittest.main()

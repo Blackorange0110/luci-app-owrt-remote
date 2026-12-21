@@ -125,7 +125,7 @@ def verify_backup_archive(file_path, expected_sha256=None):
     }
 
 
-def register_backup_artifact(conn, router_id, file_path, *, kind="config", label="", expected_sha256=None, created_at=None):
+def register_backup_artifact(conn, router_id, file_path, *, kind="config", label="", expected_sha256=None, created_at=None, keep_last=5):
     init_backup_db(conn)
     ts = int(created_at or time.time())
     ver = verify_backup_archive(file_path, expected_sha256=expected_sha256)
@@ -155,7 +155,41 @@ def register_backup_artifact(conn, router_id, file_path, *, kind="config", label
         "insert into backup_checks (artifact_id, checked_at, check_kind, result, details) values (?, ?, ?, ?, ?)",
         (artifact_id, ts, "sha256+tar_tz", ver["status"], ver["details"]),
     )
+    if ver["status"] == STATUS_OK and keep_last and int(keep_last) > 0:
+        prune_router_backups(conn, router_id, keep_last=int(keep_last))
     return {"artifact_id": artifact_id, **ver}
+
+
+def prune_router_backups(conn, router_id, keep_last=5):
+    """Keep the newest `keep_last` OK backups plus the first `auto_initial` baseline."""
+    init_backup_db(conn)
+    keep_last = max(1, int(keep_last))
+    rows = conn.execute(
+        "select id, kind, status, file_path from backup_artifacts where router_id = ? order by created_at desc, id desc",
+        (router_id,),
+    ).fetchall()
+    ok_rows = [r for r in rows if r["status"] == STATUS_OK]
+    if len(ok_rows) <= keep_last:
+        return 0
+    keep_ids = {r["id"] for r in ok_rows[:keep_last]}
+    initial = next((r for r in reversed(ok_rows) if r["kind"] == "auto_initial"), None)
+    if initial:
+        keep_ids.add(initial["id"])
+    removed = 0
+    for r in rows:
+        if r["id"] in keep_ids:
+            continue
+        if r["status"] != STATUS_OK and r["id"] == rows[0]["id"]:
+            continue
+        fpath = Path(str(r["file_path"] or ""))
+        try:
+            fpath.unlink(missing_ok=True)
+        except OSError:
+            pass
+        conn.execute("delete from backup_checks where artifact_id = ?", (r["id"],))
+        conn.execute("delete from backup_artifacts where id = ?", (r["id"],))
+        removed += 1
+    return removed
 
 
 def get_router_backups(conn, router_id, limit=50):
