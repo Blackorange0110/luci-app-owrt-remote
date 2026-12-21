@@ -487,7 +487,7 @@ public final class NativeUi {
       item.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
       item.setPadding(dp(4), dp(3), dp(4), dp(3));
       item.setMinimumHeight(dp(56));
-      item.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+      item.setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1f));
       item.setBackground(ripple(Color.TRANSPARENT, Color.TRANSPARENT, 12));
       item.setFocusable(true);
       item.setClickable(true);

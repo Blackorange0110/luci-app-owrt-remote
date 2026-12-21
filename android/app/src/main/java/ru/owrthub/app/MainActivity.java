@@ -1652,9 +1652,9 @@ public final class MainActivity extends Activity {
     call(
         client -> {
           JSONObject out = new JSONObject();
-          out.put("hh", client.get("/api/hardware-health/overview"));
-          out.put("mac", client.get("/api/fleet/mac-duplicates"));
-          out.put("mesh", client.get("/api/fleet/mesh-topology"));
+          try { out.put("hh", client.get("/api/hardware-health/overview")); } catch (Exception ignored) {}
+          try { out.put("mac", client.get("/api/fleet/mac-duplicates")); } catch (Exception ignored) {}
+          try { out.put("mesh", client.get("/api/fleet/mesh-topology")); } catch (Exception ignored) {}
           return out;
         },
         res -> {

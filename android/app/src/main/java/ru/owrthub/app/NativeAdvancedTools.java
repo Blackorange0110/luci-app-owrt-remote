@@ -19,7 +19,15 @@ import org.json.JSONObject;
 
 /** Native Android UI for Hardware Health, Firmware Upgrade (+ ImageBuilder), and Management Channels. */
 final class NativeAdvancedTools {
+  private static Runnable pendingHealthLoad;
+  private static Runnable pendingFirmwareLoad;
+
   private NativeAdvancedTools() {}
+
+  static void onSessionReady(String tool) {
+    if ("health".equals(tool) && pendingHealthLoad != null) pendingHealthLoad.run();
+    if ("firmware".equals(tool) && pendingFirmwareLoad != null) pendingFirmwareLoad.run();
+  }
 
   static String titleFor(String tool) {
     if ("health".equals(tool)) return "Здоровье и Podkop";
@@ -96,7 +104,9 @@ final class NativeAdvancedTools {
       content.addView(ui.spacer(12));
     }
 
-    net.execute(
+    pendingHealthLoad = () -> {
+      if (net.isShutdown()) return;
+      net.execute(
         () -> {
           StringBuilder sb = new StringBuilder();
           try {
@@ -157,6 +167,7 @@ final class NativeAdvancedTools {
           String text = sb.toString().trim();
           handler.post(() -> summary.setText(text));
         });
+    };
   }
 
   static void buildFirmware(
@@ -306,7 +317,9 @@ final class NativeAdvancedTools {
     content.addView(ui.spacer(12));
 
     // Auto-suggest image URL
-    net.execute(
+    pendingFirmwareLoad = () -> {
+      if (net.isShutdown()) return;
+      net.execute(
         () -> {
           try {
             JSONObject sg = api.get("/api/router/" + Uri.encode(routerId) + "/firmware/suggest");
@@ -330,6 +343,7 @@ final class NativeAdvancedTools {
             handler.post(() -> suggestHint.setText("Не удалось подобрать URL: " + e.getMessage()));
           }
         });
+    };
 
     // Step 3
     LinearLayout step3Card = ui.card();

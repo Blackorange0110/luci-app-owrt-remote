@@ -755,8 +755,9 @@ public final class NativeRouterActivity extends Activity {
               deny("Доступ к этому роутеру больше не предоставлен.");
               return;
             }
-            if ((!tool.equals("notes") && !tool.equals("ssh") && !manage)
-                || (tool.equals("ssh") && !ssh)) {
+            if ((!tool.equals("notes") && !tool.equals("ssh") && !tool.equals("health") && !manage)
+                || (tool.equals("ssh") && !ssh)
+                || (("firmware".equals(tool) || "channels".equals(tool)) && !vpsOwner)) {
               deny("У аккаунта больше нет доступа к этому инструменту.");
               return;
             }
@@ -809,6 +810,7 @@ public final class NativeRouterActivity extends Activity {
           },
           true);
     } else if (tool.equals("wol") && wolDevices.length() == 0) discoverWol();
+    else if (tool.equals("health") || tool.equals("firmware")) NativeAdvancedTools.onSessionReady(tool);
     else updateControls();
   }
 
