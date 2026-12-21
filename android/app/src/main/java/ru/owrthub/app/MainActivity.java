@@ -1493,13 +1493,14 @@ public final class MainActivity extends Activity {
     kv(stats, "Нагрузка", str(s, "load", "—"));
     JSONObject hh = s.optJSONObject("health");
     if (hh != null) {
-      kv(stats, "Здоровье", hh.optString("status", "UNKNOWN"));
+      String hs = hh.optString("status", "UNKNOWN");
+      kv(stats, "Здоровье", "HEALTHY".equals(hs) ? "✓ OK" : hs);
       if (!hh.isNull("overlay_used_pct"))
         kv(stats, "Overlay", String.format(java.util.Locale.US, "%.0f%%", hh.optDouble("overlay_used_pct")));
     }
     JSONObject pk = s.optJSONObject("podkop");
     if (pk != null && pk.optBoolean("installed")) {
-      kv(stats, "Podkop", pk.optBoolean("direct_bug") ? "DIRECT_BUG" : (pk.optBoolean("singbox_up") ? "OK" : "Остановлен"));
+      kv(stats, "Podkop", pk.optBoolean("direct_bug") ? "DIRECT_BUG" : (pk.optBoolean("singbox_up") ? "✓ OK" : "Остановлен"));
     }
     JSONObject ts = s.optJSONObject("tailscale");
     if (ts != null && ts.optBoolean("installed")) {

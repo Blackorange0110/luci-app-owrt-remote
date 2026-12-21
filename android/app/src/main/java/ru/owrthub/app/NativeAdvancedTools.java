@@ -45,9 +45,13 @@ final class NativeAdvancedTools {
       JSONObject router,
       ExecutorService net,
       Handler handler) {
+    TextView healthBadge = ui.text("Здоровье · загрузка…", 14, true);
+    healthBadge.setTextColor(ui.MUTED);
     TextView summary = ui.body("Загрузка телеметрии Hardware Health и бэкапов…");
     LinearLayout card = ui.card();
     card.addView(ui.text("Состояние оборудования", 16, true));
+    card.addView(ui.spacer(6));
+    card.addView(healthBadge);
     card.addView(ui.spacer(8));
     card.addView(summary);
     content.addView(card);
@@ -55,54 +59,56 @@ final class NativeAdvancedTools {
 
     JSONObject st = router.optJSONObject("status");
     JSONObject podkop = st == null ? null : st.optJSONObject("podkop");
-    if (podkop != null && podkop.optBoolean("installed")) {
-      LinearLayout pCard = ui.card();
-      boolean bug = podkop.optBoolean("direct_bug");
-      pCard.addView(ui.text("Интеграция Podkop", 16, true));
-      pCard.addView(ui.spacer(6));
-      TextView pInfo =
-          ui.text(
-              bug
-                  ? "Обнаружен DIRECT_BUG (пустое правило direct-out)"
-                  : (podkop.optBoolean("singbox_up") ? "sing-box работает штатно" : "sing-box остановлен"),
-              13,
-              true);
-      pInfo.setTextColor(bug ? ui.RED : (podkop.optBoolean("singbox_up") ? ui.GREEN : ui.AMBER));
-      pCard.addView(pInfo);
-      pCard.addView(ui.spacer(10));
-      TextView pRes = ui.body("");
-      pRes.setVisibility(View.GONE);
-      Button healBtn =
-          ui.button(
-              bug ? "Исправить Podkop DIRECT_BUG" : "Проверить / перезапустить Podkop",
-              bug ? NativeUi.Style.DANGER : NativeUi.Style.SECONDARY,
-              () -> {
-                pRes.setVisibility(View.VISIBLE);
-                pRes.setText("Выполняется podkop-heal на роутере…");
-                net.execute(
-                    () -> {
-                      String msg;
-                      try {
-                        JSONObject r =
-                            api.post(
-                                "/api/router/" + Uri.encode(routerId) + "/podkop-heal",
-                                new JSONObject());
-                        msg = r.optBoolean("ok")
-                            ? "✓ OK: " + r.optString("output", "выполнено")
-                            : "Ошибка: " + r.optString("error", "сбой");
-                      } catch (Exception e) {
-                        msg = "Ошибка: " + e.getMessage();
-                      }
-                      String finalMsg = msg;
-                      handler.post(() -> pRes.setText(finalMsg));
-                    });
-              });
-      pCard.addView(healBtn);
-      pCard.addView(ui.spacer(6));
-      pCard.addView(pRes);
-      content.addView(pCard);
-      content.addView(ui.spacer(12));
-    }
+    LinearLayout pCard = ui.card();
+    boolean pkInstalled = podkop != null && podkop.optBoolean("installed");
+    boolean bug = pkInstalled && podkop.optBoolean("direct_bug");
+    boolean pkUp = pkInstalled && podkop.optBoolean("singbox_up");
+    pCard.addView(ui.text("Интеграция Podkop", 16, true));
+    pCard.addView(ui.spacer(6));
+    TextView pInfo =
+        ui.text(
+            !pkInstalled
+                ? "Podkop · не установлен (или старый агент)"
+                : bug
+                    ? "Podkop · DIRECT_BUG (пустое правило direct-out)"
+                    : (pkUp ? "Podkop ✓ OK" : "Podkop · Остановлен"),
+            14,
+            true);
+    pInfo.setTextColor(!pkInstalled ? ui.MUTED : bug ? ui.RED : (pkUp ? ui.GREEN : ui.AMBER));
+    pCard.addView(pInfo);
+    pCard.addView(ui.spacer(10));
+    TextView pRes = ui.body("");
+    pRes.setVisibility(View.GONE);
+    Button healBtn =
+        ui.button(
+            bug ? "Исправить Podkop DIRECT_BUG" : "Проверить / перезапустить Podkop",
+            bug ? NativeUi.Style.DANGER : NativeUi.Style.SECONDARY,
+            () -> {
+              pRes.setVisibility(View.VISIBLE);
+              pRes.setText("Выполняется podkop-heal на роутере…");
+              net.execute(
+                  () -> {
+                    String msg;
+                    try {
+                      JSONObject r =
+                          api.post(
+                              "/api/router/" + Uri.encode(routerId) + "/podkop-heal",
+                              new JSONObject());
+                      msg = r.optBoolean("ok")
+                          ? "✓ OK: " + r.optString("output", "выполнено")
+                          : "Ошибка: " + r.optString("error", "сбой");
+                    } catch (Exception e) {
+                      msg = "Ошибка: " + e.getMessage();
+                    }
+                    String finalMsg = msg;
+                    handler.post(() -> pRes.setText(finalMsg));
+                  });
+            });
+    pCard.addView(healBtn);
+    pCard.addView(ui.spacer(6));
+    pCard.addView(pRes);
+    content.addView(pCard);
+    content.addView(ui.spacer(12));
 
     pendingHealthLoad = () -> {
       if (net.isShutdown()) return;
@@ -116,6 +122,22 @@ final class NativeAdvancedTools {
             JSONArray trans = h.optJSONArray("transitions");
             JSONArray backups = b.optJSONArray("items");
             int sCount = samples == null ? 0 : samples.length();
+            String hStatus = "UNKNOWN";
+            if (sCount > 0) {
+              hStatus = samples.optJSONObject(0).optString("status", "UNKNOWN");
+            } else if (st != null && st.optJSONObject("health") != null) {
+              hStatus = st.optJSONObject("health").optString("status", "UNKNOWN");
+            }
+            final String badgeText = "HEALTHY".equals(hStatus)
+                ? "Здоровье ✓ OK"
+                : ("UNKNOWN".equals(hStatus) ? "Здоровье · нет данных (обновите агент)" : "Здоровье · " + hStatus);
+            final int badgeColor = "HEALTHY".equals(hStatus)
+                ? ui.GREEN
+                : ("WATCH".equals(hStatus) ? ui.AMBER : ("WARNING".equals(hStatus) || "CRITICAL".equals(hStatus) ? ui.RED : ui.MUTED));
+            handler.post(() -> {
+              healthBadge.setText(badgeText);
+              healthBadge.setTextColor(badgeColor);
+            });
             sb.append("Сэмплов в истории: ").append(sCount);
             sb.append(" · Бэкапов на VPS: ").append(backups == null ? 0 : backups.length()).append("\n\n");
             if (sCount > 0) {
