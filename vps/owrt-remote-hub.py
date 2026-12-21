@@ -25658,7 +25658,17 @@ exit 127
                     *(["-i", str(hub_key)] if hub_key.is_file() else []),
                     "-p", str(ssh_port), "root@127.0.0.1",
                 ]
-                proc = subprocess.run(ssh_base + ["owrt-remote podkop-heal"], capture_output=True, text=True, timeout=45)
+                cmd = (
+                    "if owrt-remote podkop-heal >/tmp/owrt-pkh.out 2>&1; then "
+                    "cat /tmp/owrt-pkh.out; rm -f /tmp/owrt-pkh.out; "
+                    "else rm -f /tmp/owrt-pkh.out; "
+                    "if [ -x /etc/init.d/podkop ]; then "
+                    "/etc/init.d/podkop stop >/dev/null 2>&1 || true; "
+                    "rm -rf /tmp/sing-box/rulesets 2>/dev/null || true; "
+                    "/etc/init.d/podkop start >/dev/null 2>&1 && echo 'Podkop перезапущен (fallback)'; "
+                    "else echo 'Podkop не установлен на роутере'; fi; fi"
+                )
+                proc = subprocess.run(ssh_base + [cmd], capture_output=True, text=True, timeout=45)
                 if proc.returncode != 0:
                     raise ValueError((proc.stderr or proc.stdout or "podkop-heal failed").strip())
                 self.send_json(200, {"ok": True, "output": (proc.stdout or "OK").strip()})
