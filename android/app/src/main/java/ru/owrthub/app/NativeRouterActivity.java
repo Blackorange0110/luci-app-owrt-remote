@@ -121,7 +121,7 @@ public final class NativeRouterActivity extends Activity {
       routerId = router.optString("id", "");
       if (routerId.isEmpty() || routerId.length() > 64 || !routerId.matches("[\\p{L}\\p{N}._-]+"))
         throw new IOException("Не выбран роутер");
-      if (!Arrays.asList("xray", "notes", "wol", "ssh", "vps", "config").contains(tool))
+      if (!Arrays.asList("xray", "notes", "wol", "ssh", "vps", "config", "health", "firmware", "channels").contains(tool))
         throw new IOException("Неизвестный инструмент");
       URI hub =
           HubUrlPolicy.normalizeHub(
