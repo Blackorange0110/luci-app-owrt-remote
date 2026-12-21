@@ -63,20 +63,30 @@ final class NativeAdvancedTools {
     TextView bakStatus = ui.body("Проверка бэкапов…");
     bakCard.addView(bakStatus);
     bakCard.addView(ui.spacer(8));
+    final Button[] bakBtnRef = {null};
     Button bakBtn = ui.button("Создать бэкап сейчас", NativeUi.Style.SECONDARY, () -> {
+      if (bakBtnRef[0] != null) bakBtnRef[0].setEnabled(false);
       bakStatus.setText("Создание бэкапа на роутере…");
       net.execute(() -> {
+        boolean ok = false;
         String msg;
         try {
           JSONObject r = api.post("/api/router/" + Uri.encode(routerId) + "/backups/create", new JSONObject());
-          msg = r.optBoolean("ok") ? "✓ OK: бэкап сохранён на VPS" : ("Ошибка: " + r.optString("error", "сбой"));
+          ok = r.optBoolean("ok");
+          msg = ok ? "✓ OK: бэкап сохранён на VPS" : ("Ошибка: " + r.optString("error", "сбой"));
         } catch (Exception e) {
           msg = "Ошибка: " + e.getMessage();
         }
+        boolean finalOk = ok;
         String finalMsg = msg;
-        handler.post(() -> bakStatus.setText(finalMsg));
+        handler.post(() -> {
+          if (bakBtnRef[0] != null) bakBtnRef[0].setEnabled(true);
+          bakStatus.setText(finalMsg);
+          if (finalOk && pendingHealthLoad != null) pendingHealthLoad.run();
+        });
       });
     });
+    bakBtnRef[0] = bakBtn;
     bakCard.addView(bakBtn);
     content.addView(bakCard);
     content.addView(ui.spacer(12));
@@ -103,11 +113,13 @@ final class NativeAdvancedTools {
     pCard.addView(ui.spacer(10));
     TextView pRes = ui.body("");
     pRes.setVisibility(View.GONE);
+    final Button[] healBtnRef = {null};
     Button healBtn =
         ui.button(
             bug ? "Исправить Podkop DIRECT_BUG" : "Проверить / перезапустить Podkop",
             bug ? NativeUi.Style.DANGER : NativeUi.Style.SECONDARY,
             () -> {
+              if (healBtnRef[0] != null) healBtnRef[0].setEnabled(false);
               pRes.setVisibility(View.VISIBLE);
               pRes.setText("Выполняется podkop-heal на роутере…");
               net.execute(
@@ -125,9 +137,13 @@ final class NativeAdvancedTools {
                       msg = "Ошибка: " + e.getMessage();
                     }
                     String finalMsg = msg;
-                    handler.post(() -> pRes.setText(finalMsg));
+                    handler.post(() -> {
+                      if (healBtnRef[0] != null) healBtnRef[0].setEnabled(true);
+                      pRes.setText(finalMsg);
+                    });
                   });
             });
+    healBtnRef[0] = healBtn;
     pCard.addView(healBtn);
     pCard.addView(ui.spacer(6));
     pCard.addView(pRes);
@@ -375,7 +391,7 @@ final class NativeAdvancedTools {
 
     // Auto-suggest image URL
     pendingFirmwareLoad = () -> {
-      if (net.isShutdown()) return;
+      if (net.isShutdown() || !urlField.getText().toString().trim().isEmpty()) return;
       net.execute(
         () -> {
           try {
@@ -659,6 +675,7 @@ final class NativeAdvancedTools {
     chOut.setTypeface(ui.mono);
     chOut.setTextIsSelectable(true);
     chOut.setVisibility(View.GONE);
+    final Button[] applyBtnRef = {null};
     Button applyBtn =
         ui.button(
             "Применить на роутер по SSH",
@@ -670,6 +687,22 @@ final class NativeAdvancedTools {
                 chOut.setText("Укажите хост сервера");
                 return;
               }
+              final int portVal;
+              final int rportVal;
+              final int lportVal;
+              try {
+                String pStr = portField.getText().toString().trim();
+                String rpStr = rportField.getText().toString().trim();
+                String lpStr = lportField.getText().toString().trim();
+                portVal = pStr.isEmpty() ? 22 : Integer.parseInt(pStr);
+                rportVal = Integer.parseInt(rpStr);
+                lportVal = lpStr.isEmpty() ? 22 : Integer.parseInt(lpStr);
+              } catch (NumberFormatException nfe) {
+                chOut.setVisibility(View.VISIBLE);
+                chOut.setText("Ошибка: укажите корректные числовые порты");
+                return;
+              }
+              if (applyBtnRef[0] != null) applyBtnRef[0].setEnabled(false);
               chOut.setVisibility(View.VISIBLE);
               chOut.setText("Применение конфигурации по SSH…");
               net.execute(
@@ -679,30 +712,32 @@ final class NativeAdvancedTools {
                           new JSONObject()
                               .put("section", secField.getText().toString().trim())
                               .put("host", host)
-                              .put("port", Integer.parseInt(portField.getText().toString().trim()))
+                              .put("port", portVal)
                               .put("user", userField.getText().toString().trim())
-                              .put(
-                                  "remote_port",
-                                  Integer.parseInt(rportField.getText().toString().trim()))
-                              .put(
-                                  "local_port",
-                                  Integer.parseInt(lportField.getText().toString().trim()))
+                              .put("remote_port", rportVal)
+                              .put("local_port", lportVal)
                               .put("key_file", keyField.getText().toString().trim())
                               .put("strict_host_key", strictBox.isChecked());
                       JSONObject res =
                           api.post(
                               "/api/router/" + Uri.encode(routerId) + "/channels/apply", body);
                       handler.post(
-                          () ->
-                              chOut.setText(
-                                  res.optBoolean("ok")
-                                      ? "✓ OK: " + res.optString("output", "применено")
-                                      : "Ошибка: " + res.optString("error", "сбой")));
+                          () -> {
+                            if (applyBtnRef[0] != null) applyBtnRef[0].setEnabled(true);
+                            chOut.setText(
+                                res.optBoolean("ok")
+                                    ? "✓ OK: " + res.optString("output", "применено")
+                                    : "Ошибка: " + res.optString("error", "сбой"));
+                          });
                     } catch (Exception e) {
-                      handler.post(() -> chOut.setText("Ошибка: " + e.getMessage()));
+                      handler.post(() -> {
+                        if (applyBtnRef[0] != null) applyBtnRef[0].setEnabled(true);
+                        chOut.setText("Ошибка: " + e.getMessage());
+                      });
                     }
                   });
             });
+    applyBtnRef[0] = applyBtn;
     card.addView(secField);
     card.addView(ui.spacer(6));
     card.addView(hostField);
