@@ -4889,6 +4889,101 @@ def heartbeat(conn, payload):
     return router
 
 
+_BACKUP_SCHED_LOCK = threading.Lock()
+_BACKUP_IN_FLIGHT = set()
+_BACKUP_LAST_CHECK = {}
+
+
+def _capture_router_backup_to_vps(app, router_id, ssh_port, kind="auto", label="auto"):
+    kh_file = Path(STATE_DIR) / "ssh_known_hosts"
+    key_file = Path(STATE_DIR) / "hub_router_ed25519"
+    ssh_base = [
+        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-o", f"UserKnownHostsFile={kh_file}",
+        *(["-i", str(key_file)] if key_file.is_file() else []),
+        "-p", str(ssh_port), "root@127.0.0.1",
+    ]
+    b_proc = subprocess.run(
+        ssh_base + ["owrt-remote backup-create /tmp/owrt-vps-backup.tar.gz 2>/dev/null || (sysupgrade -b /tmp/owrt-vps-backup.tar.gz && echo '{\"fallback\":true}')"],
+        capture_output=True, text=True, timeout=65,
+    )
+    if b_proc.returncode != 0:
+        raise ValueError("Backup failed: " + (b_proc.stderr or b_proc.stdout).strip())
+    expected_sha = None
+    for line in reversed((b_proc.stdout or "").splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                expected_sha = json.loads(line).get("sha256")
+            except Exception:
+                pass
+            break
+    b_dir = Path(STATE_DIR) / "backups" / clean_router_id(router_id)
+    b_dir.mkdir(parents=True, exist_ok=True)
+    b_file = b_dir / f"{kind}-{int(time.time())}.tar.gz"
+    dl_proc = subprocess.run(ssh_base + ["cat /tmp/owrt-vps-backup.tar.gz"], capture_output=True, timeout=65)
+    subprocess.run(ssh_base + ["rm -f /tmp/owrt-vps-backup.tar.gz"], capture_output=True, timeout=15)
+    if dl_proc.returncode != 0 or not dl_proc.stdout:
+        raise ValueError("Failed to download backup from router")
+    b_file.write_bytes(dl_proc.stdout)
+    import backup_manager as _bm
+    with app.conn() as conn:
+        info = _bm.register_backup_artifact(
+            conn, router_id, str(b_file), kind=kind, label=label, expected_sha256=expected_sha
+        )
+        conn.commit()
+    return info
+
+
+def _schedule_router_backup_if_needed(app, router_id, ssh_port):
+    if ssh_port <= 0 or not (Path(STATE_DIR) / "hub_router_ed25519").is_file():
+        return
+    now = int(time.time())
+    with _BACKUP_SCHED_LOCK:
+        if router_id in _BACKUP_IN_FLIGHT:
+            return
+        last_chk = _BACKUP_LAST_CHECK.get(router_id, 0)
+        if now - last_chk < 3600:
+            return
+        _BACKUP_LAST_CHECK[router_id] = now
+
+    def _worker():
+        try:
+            import backup_manager as _bm
+            need_kind = None
+            with app.conn() as conn:
+                items = _bm.get_router_backups(conn, router_id, limit=1)
+                if not items:
+                    need_kind = "auto_initial"
+                else:
+                    latest = items[0]
+                    age = now - int(latest.get("created_at") or 0)
+                    fpath = Path(str(latest.get("file_path") or ""))
+                    if not fpath.is_file() or latest.get("status") != "OK" or age >= _bm.DEFAULT_FRESHNESS_MAX_AGE_S:
+                        need_kind = "auto_periodic"
+                    elif now - int(latest.get("verified_at") or 0) >= 86400:
+                        ver = _bm.verify_backup_archive(fpath, expected_sha256=latest.get("sha256"))
+                        if not ver.get("ok"):
+                            need_kind = "auto_periodic"
+                        else:
+                            conn.execute("update backup_artifacts set verified_at = ? where id = ?", (now, latest["id"]))
+                            conn.commit()
+            if need_kind:
+                _capture_router_backup_to_vps(app, router_id, ssh_port, kind=need_kind, label=need_kind)
+        except Exception:
+            pass
+        finally:
+            with _BACKUP_SCHED_LOCK:
+                _BACKUP_IN_FLIGHT.discard(router_id)
+
+    with _BACKUP_SCHED_LOCK:
+        if router_id in _BACKUP_IN_FLIGHT:
+            return
+        _BACKUP_IN_FLIGHT.add(router_id)
+    threading.Thread(target=_worker, daemon=True).start()
+
+
 def rename_router(conn, router_id, name):
     router_id = clean_router_id(router_id)
     clean_name = clean_router_name(name)
@@ -9721,6 +9816,62 @@ function initHubSidebar() {
       body.textContent = 'Ошибка загрузки данных парка: ' + String(err && err.message || err);
     }
   };
+  window.openHubRouterBackupsModal = async (triggerBtn, routerId) => {
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    openModal(`Бэкапы: ${routerId}`, `<div style="display:grid;gap:10px;font-size:13px;max-height:72vh;overflow:auto;">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <button type="button" class="btn primary" id="bakCreateBtn">Создать бэкап сейчас</button>
+        <span id="bakCreateSt" style="opacity:.88;"></span>
+      </div>
+      <div id="bakListBox">Загрузка бэкапов роутера…</div>
+    </div>`, triggerBtn, 'router-backups');
+    const listBox = document.getElementById('bakListBox');
+    const loadList = async () => {
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/backups', {cache:'no-store'}).then(r => r.json());
+        const items = Array.isArray(res.items) ? res.items : [];
+        if (!items.length) {
+          listBox.innerHTML = '<p style="opacity:.78;">Бэкапов для этого роутера пока нет (создастся автоматически при подключении по SSH).</p>';
+          return;
+        }
+        listBox.innerHTML = items.map(b => {
+          const dt = b.created_at ? new Date(b.created_at * 1000).toLocaleString('ru-RU') : '—';
+          const kb = b.size_bytes ? Math.round(b.size_bytes / 1024) + ' КБ' : '?';
+          const ok = b.status === 'OK';
+          const dl = `/api/router/${encodeURIComponent(routerId)}/backups/${encodeURIComponent(b.id)}/download`;
+          return `<div style="padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.12);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">`
+            + `<div><strong>${esc(b.kind || 'backup')}</strong> · ${esc(dt)} · ${esc(kb)} · <span style="color:${ok ? '#22c55e' : '#ef4444'};font-weight:700;">${ok ? '✓ OK' : esc(b.status)}</span></div>`
+            + `<a class="btn btn-xs" href="${dl}">Скачать</a>`
+            + `</div>`;
+        }).join('');
+      } catch (e) {
+        listBox.textContent = 'Ошибка загрузки: ' + (e.message || e);
+      }
+    };
+    loadList();
+    const btn = document.getElementById('bakCreateBtn');
+    const stEl = document.getElementById('bakCreateSt');
+    btn?.addEventListener('click', async () => {
+      btn.disabled = true;
+      if (stEl) stEl.textContent = 'Создание бэкапа на роутере…';
+      try {
+        const res = await fetch('/api/router/' + encodeURIComponent(routerId) + '/backups/create', {method:'POST', headers:{'Content-Type':'application/json'}, body:'{}'}).then(r => r.json());
+        if (stEl) stEl.innerHTML = res.ok ? '<span style="color:#22c55e;font-weight:700;">✓ OK</span>' : ('Ошибка: ' + esc(res.error || 'сбой'));
+        loadList();
+      } catch (e) {
+        if (stEl) stEl.textContent = 'Ошибка: ' + (e.message || e);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  };
+  document.addEventListener('click', event => {
+    const bBtn = event.target.closest('[data-router-backups]');
+    if (!bBtn || !authIsOwner()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    window.openHubRouterBackupsModal(bBtn, bBtn.getAttribute('data-router-backups'));
+  });
   dialog.addEventListener('click', async event => {
     const button = event.target.closest('[data-hub-xray]');
     if (!button || button.disabled || !authIsOwner()) return;
@@ -12174,6 +12325,7 @@ function render(list) {{
         ${{wolButton}}
         ${{permissions.manage ? `<a class="btn" href="/router/${{encodeURIComponent(r.id)}}/xray-control" target="_blank" rel="noopener noreferrer">Настройки Xray</a>` : ''}}
         ${{permissions.manage ? `<button class="btn" type="button" data-firmware-upgrade="${{escapeAttr(r.id)}}">Прошивка</button>` : ''}}
+        ${{permissions.manage ? `<button class="btn" type="button" data-router-backups="${{escapeAttr(r.id)}}">Бэкапы</button>` : ''}}
         ${{permissions.config ? `<a class="btn" href="${{escapeAttr(r.config_url)}}">OpenWrt config</a>` : '<span class="btn disabled">OpenWrt config</span>'}}
         ${{renderVpsHostSettings(r)}}
         ${{permissions.delete ? `<button class="btn deleteRouterButton" data-delete="${{escapeAttr(r.id)}}">Удалить</button>` : '<span class="btn disabled deleteRouterButton">Удалить</span>'}}
@@ -12429,6 +12581,7 @@ render = function(list) {{
         ${{notesButton}}
         ${{permissions.manage ? `<a class="btn" href="/router/${{encodeURIComponent(r.id)}}/xray-control" target="_blank" rel="noopener noreferrer">Настройки Xray</a>` : ''}}
         ${{permissions.manage ? `<button class="btn" type="button" data-firmware-upgrade="${{escapeAttr(r.id)}}">Прошивка</button>` : ''}}
+        ${{permissions.manage ? `<button class="btn" type="button" data-router-backups="${{escapeAttr(r.id)}}">Бэкапы</button>` : ''}}
         ${{permissions.config ? `<a class="btn" href="${{escapeAttr(r.config_url)}}">OpenWrt config</a>` : '<span class="btn disabled">OpenWrt config</span>'}}
         ${{renderVpsHostSettings(r)}}
         ${{permissions.delete ? `<button class="btn deleteRouterButton" data-delete="${{escapeAttr(r.id)}}">Удалить</button>` : '<span class="btn disabled deleteRouterButton">Удалить</span>'}}
@@ -24338,6 +24491,32 @@ exit 127
                     items = _bm.get_router_backups(conn, rid)
                 self.send_json(200, {"ok": True, "router_id": rid, "items": items})
                 return
+        if path.startswith("/api/router/") and "/backups/" in path and path.endswith("/download"):
+            parts = path.strip("/").split("/")
+            if len(parts) == 6 and parts[0] == "api" and parts[1] == "router" and parts[3] == "backups" and parts[5] == "download":
+                rid = urllib.parse.unquote(parts[2])
+                if not self.router_access_allowed(rid, "A"):
+                    self.send_json(403, {"ok": False, "error": "not authorized"})
+                    return
+                try:
+                    aid = int(parts[4])
+                    import backup_manager as _bm
+                    with self.app.conn() as conn:
+                        _bm.init_backup_db(conn)
+                        row = conn.execute("select * from backup_artifacts where id = ? and router_id = ?", (aid, rid)).fetchone()
+                    if not row:
+                        self.send_json(404, {"ok": False, "error": "backup not found"})
+                        return
+                    fpath = Path(str(row["file_path"] or ""))
+                    if not fpath.is_file():
+                        self.send_json(404, {"ok": False, "error": "backup file missing"})
+                        return
+                    data = fpath.read_bytes()
+                    fname = f"{clean_router_id(rid)}-{aid}.tar.gz"
+                    self.send_bytes(200, data, "application/gzip", [("Content-Disposition", f'attachment; filename="{fname}"')])
+                except Exception as exc:
+                    self.send_json(400, {"ok": False, "error": str(exc)})
+                return
         if path == "/api/backup/download":
             if not self.require_owner():
                 return
@@ -24556,6 +24735,8 @@ exit 127
                     except Exception as exc:
                         self.log_message("heartbeat xray reload error: %s", exc)
                         xray_reload = {"error": str(exc)}
+                if not heartbeat_ignored and router and int(router.get("ssh_entry_port") or 0) > 0:
+                    _schedule_router_backup_if_needed(self.app, router["id"], int(router.get("ssh_entry_port") or 0))
                 xray_restart = None
                 if not heartbeat_ignored and payload.get("event") == "wan-reconnect":
                     try:
@@ -25162,24 +25343,7 @@ exit 127
                 preflight_cli = json.loads((pf_proc.stdout or "{}").strip().splitlines()[-1])
                 backup_info = None
                 if create_bak:
-                    b_proc = subprocess.run(ssh_base + ["owrt-remote backup-create /tmp/owrt-pre-upgrade.tar.gz"], capture_output=True, text=True, timeout=60)
-                    if b_proc.returncode != 0:
-                        self.send_json(400, {"ok": False, "error": "Backup failed: " + (b_proc.stderr or b_proc.stdout).strip()})
-                        return
-                    b_json = json.loads((b_proc.stdout or "{}").strip().splitlines()[-1])
-                    b_dir = Path(STATE_DIR) / "backups" / clean_router_id(router_id)
-                    b_dir.mkdir(parents=True, exist_ok=True)
-                    b_file = b_dir / f"pre-upgrade-{int(time.time())}.tar.gz"
-                    dl_proc = subprocess.run(ssh_base + ["cat /tmp/owrt-pre-upgrade.tar.gz"], capture_output=True, timeout=60)
-                    if dl_proc.returncode != 0 or not dl_proc.stdout:
-                        self.send_json(400, {"ok": False, "error": "Failed to download backup from router"})
-                        return
-                    b_file.write_bytes(dl_proc.stdout)
-                    subprocess.run(ssh_base + ["rm -f /tmp/owrt-pre-upgrade.tar.gz"], capture_output=True, timeout=15)
-                    import backup_manager as _bm
-                    with self.app.conn() as conn:
-                        backup_info = _bm.register_backup_artifact(conn, router_id, str(b_file), kind="pre_upgrade", label="pre-upgrade", expected_sha256=b_json.get("sha256"))
-                        conn.commit()
+                    backup_info = _capture_router_backup_to_vps(self.app, router_id, ssh_port, kind="pre_upgrade", label="pre-upgrade")
                 self.send_json(200, {
                     "ok": True,
                     "router_id": router_id,
@@ -25189,6 +25353,24 @@ exit 127
                     "preflight": preflight_cli,
                     "backup": backup_info,
                 })
+            except Exception as exc:
+                self.send_json(400, {"ok": False, "error": str(exc)})
+            return
+        if path.startswith("/api/router/") and path.endswith("/backups/create"):
+            if not self.require_owner(json_mode=True):
+                return
+            try:
+                router_id = urllib.parse.unquote(path.split("/")[3])
+                with self.app.conn() as conn:
+                    row = get_active_router(conn, router_id)
+                if not row:
+                    self.send_json(404, {"ok": False, "error": "router not found"})
+                    return
+                ssh_port = int(row["ssh_entry_port"] or 0)
+                if ssh_port <= 0:
+                    raise ValueError("У роутера не задан ssh_entry_port")
+                info = _capture_router_backup_to_vps(self.app, router_id, ssh_port, kind="manual", label="manual")
+                self.send_json(200, {"ok": True, "backup": info})
             except Exception as exc:
                 self.send_json(400, {"ok": False, "error": str(exc)})
             return

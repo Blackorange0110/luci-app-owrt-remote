@@ -57,6 +57,30 @@ final class NativeAdvancedTools {
     content.addView(card);
     content.addView(ui.spacer(12));
 
+    LinearLayout bakCard = ui.card();
+    bakCard.addView(ui.text("Бэкап конфигурации на VPS", 16, true));
+    bakCard.addView(ui.spacer(6));
+    TextView bakStatus = ui.body("Проверка бэкапов…");
+    bakCard.addView(bakStatus);
+    bakCard.addView(ui.spacer(8));
+    Button bakBtn = ui.button("Создать бэкап сейчас", NativeUi.Style.SECONDARY, () -> {
+      bakStatus.setText("Создание бэкапа на роутере…");
+      net.execute(() -> {
+        String msg;
+        try {
+          JSONObject r = api.post("/api/router/" + Uri.encode(routerId) + "/backups/create", new JSONObject());
+          msg = r.optBoolean("ok") ? "✓ OK: бэкап сохранён на VPS" : ("Ошибка: " + r.optString("error", "сбой"));
+        } catch (Exception e) {
+          msg = "Ошибка: " + e.getMessage();
+        }
+        String finalMsg = msg;
+        handler.post(() -> bakStatus.setText(finalMsg));
+      });
+    });
+    bakCard.addView(bakBtn);
+    content.addView(bakCard);
+    content.addView(ui.spacer(12));
+
     JSONObject st = router.optJSONObject("status");
     JSONObject podkop = st == null ? null : st.optJSONObject("podkop");
     LinearLayout pCard = ui.card();
@@ -134,9 +158,20 @@ final class NativeAdvancedTools {
             final int badgeColor = "HEALTHY".equals(hStatus)
                 ? ui.GREEN
                 : ("WATCH".equals(hStatus) ? ui.AMBER : ("WARNING".equals(hStatus) || "CRITICAL".equals(hStatus) ? ui.RED : ui.MUTED));
+            final String bakMsg;
+            if (backups != null && backups.length() > 0) {
+              JSONObject lb = backups.optJSONObject(0);
+              long kb = Math.round(lb.optDouble("size_bytes", 0) / 1024.0);
+              bakMsg = "Последний бэкап (" + lb.optString("kind", "backup") + "): "
+                  + ("OK".equals(lb.optString("status")) ? "✓ OK" : lb.optString("status"))
+                  + " · " + kb + " КБ (всего: " + backups.length() + ")";
+            } else {
+              bakMsg = "Бэкапов пока нет (создастся автоматически при подключении)";
+            }
             handler.post(() -> {
               healthBadge.setText(badgeText);
               healthBadge.setTextColor(badgeColor);
+              bakStatus.setText(bakMsg);
             });
             sb.append("Сэмплов в истории: ").append(sCount);
             sb.append(" · Бэкапов на VPS: ").append(backups == null ? 0 : backups.length()).append("\n\n");
