@@ -106,6 +106,31 @@ class Stage5BackupManagerTests(unittest.TestCase):
             self.assertTrue(paths[0].exists())
             self.assertTrue(paths[6].exists())
 
+    def test_check_or_decide_auto_backup_does_not_repeat_on_healthy_backup(self):
+        with tempfile.TemporaryDirectory() as td:
+            conn = sqlite3.connect(':memory:')
+            conn.row_factory = sqlite3.Row
+            self.assertEqual(bm.check_or_decide_auto_backup(conn, 'r-auto', now_ts=1000), 'auto_initial')
+
+            p = Path(td) / 'init.tar.gz'
+            self._make_tar_gz(p)
+            bm.register_backup_artifact(conn, 'r-auto', p, kind='auto_initial', created_at=1000)
+
+            # Immediately and within 24h: no new backup needed
+            self.assertIsNone(bm.check_or_decide_auto_backup(conn, 'r-auto', now_ts=1060))
+            self.assertIsNone(bm.check_or_decide_auto_backup(conn, 'r-auto', now_ts=5000))
+
+            # After 25h (< 7d): verifies archive and records periodic_verify, still no new backup
+            self.assertIsNone(bm.check_or_decide_auto_backup(conn, 'r-auto', now_ts=1000 + 90000))
+            chk = conn.execute("select check_kind, result from backup_checks order by id desc limit 1").fetchone()
+            self.assertEqual((chk['check_kind'], chk['result']), ('periodic_verify', bm.STATUS_OK))
+
+            # After 8 days (>= 7d): triggers periodic refresh
+            self.assertEqual(
+                bm.check_or_decide_auto_backup(conn, 'r-auto', now_ts=1000 + 8 * 86400),
+                'auto_periodic',
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -220,3 +220,31 @@ def get_backup_coverage(conn, router_ids, *, now_ts=None, max_age_s=DEFAULT_FRES
             status = STATUS_STALE
         items.append({"router_id": rid, "status": status, "latest": row, "age_s": age_s})
     return items
+
+
+def check_or_decide_auto_backup(conn, router_id, *, now_ts=None, verify_interval_s=86400, max_age_s=DEFAULT_FRESHNESS_MAX_AGE_S):
+    """Return 'auto_initial', 'auto_periodic', or None if a valid fresh backup already exists."""
+    init_backup_db(conn)
+    now = int(now_ts if now_ts is not None else time.time())
+    items = get_router_backups(conn, router_id, limit=1)
+    if not items:
+        return "auto_initial"
+    latest = items[0]
+    age = now - int(latest.get("created_at") or 0)
+    fpath = Path(str(latest.get("file_path") or ""))
+    if not fpath.is_file() or latest.get("status") != STATUS_OK or age >= int(max_age_s):
+        return "auto_periodic"
+    chk_row = conn.execute(
+        "select max(checked_at) from backup_checks where artifact_id = ?",
+        (latest["id"],),
+    ).fetchone()
+    last_verified = int((chk_row[0] if chk_row and chk_row[0] else 0) or latest.get("created_at") or 0)
+    if now - last_verified >= int(verify_interval_s):
+        ver = verify_backup_archive(fpath, expected_sha256=latest.get("sha256"))
+        if ver.get("status") != STATUS_OK:
+            return "auto_periodic"
+        conn.execute(
+            "insert into backup_checks (artifact_id, checked_at, check_kind, result, details) values (?, ?, ?, ?, ?)",
+            (latest["id"], now, "periodic_verify", ver["status"], ver.get("details") or "ok"),
+        )
+    return None

@@ -4953,22 +4953,8 @@ def _schedule_router_backup_if_needed(app, router_id, ssh_port):
             import backup_manager as _bm
             need_kind = None
             with app.conn() as conn:
-                items = _bm.get_router_backups(conn, router_id, limit=1)
-                if not items:
-                    need_kind = "auto_initial"
-                else:
-                    latest = items[0]
-                    age = now - int(latest.get("created_at") or 0)
-                    fpath = Path(str(latest.get("file_path") or ""))
-                    if not fpath.is_file() or latest.get("status") != "OK" or age >= _bm.DEFAULT_FRESHNESS_MAX_AGE_S:
-                        need_kind = "auto_periodic"
-                    elif now - int(latest.get("verified_at") or 0) >= 86400:
-                        ver = _bm.verify_backup_archive(fpath, expected_sha256=latest.get("sha256"))
-                        if not ver.get("ok"):
-                            need_kind = "auto_periodic"
-                        else:
-                            conn.execute("update backup_artifacts set verified_at = ? where id = ?", (now, latest["id"]))
-                            conn.commit()
+                need_kind = _bm.check_or_decide_auto_backup(conn, router_id, now_ts=now)
+                conn.commit()
             if need_kind:
                 _capture_router_backup_to_vps(app, router_id, ssh_port, kind=need_kind, label=need_kind)
         except Exception:
