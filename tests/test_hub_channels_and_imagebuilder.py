@@ -37,8 +37,15 @@ class HubChannelsAndImageBuilderTests(unittest.TestCase):
             "data-podkop-heal",
             "/podkop-heal",
             "Перезагрузки (boot_id):",
+            "ensure_hub_router_ssh_key",
         ):
             self.assertIn(marker, text, f"Missing marker: {marker}")
+
+    def test_out_of_box_hub_ssh_key_provisioning(self):
+        vps_inst = (REPO_ROOT / "vps" / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("hub_router_ed25519", vps_inst)
+        hub_text = HUB_PY.read_text(encoding="utf-8")
+        self.assertIn("/etc/dropbear/authorized_keys", hub_text)
 
 
 if __name__ == "__main__":

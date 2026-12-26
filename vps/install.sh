@@ -576,6 +576,11 @@ install_files() {
 	$SUDO wget -O /opt/owrt-remote/static/favicon-512.png "$RAW_BASE/vps/static/favicon-512.png?v=$cache_bust"
 	$SUDO wget -O /opt/owrt-remote/static/apple-touch-icon.png "$RAW_BASE/vps/static/apple-touch-icon.png?v=$cache_bust"
 	$SUDO chmod +x /opt/owrt-remote/owrt-remote-hub.py /opt/owrt-remote/owrt-remote-run.sh /opt/owrt-remote/enable-https.sh
+	if [ ! -f "$STATE_DIR/hub_router_ed25519" ] && command -v ssh-keygen >/dev/null 2>&1; then
+		$SUDO ssh-keygen -t ed25519 -N "" -C "owrt-hub" -f "$STATE_DIR/hub_router_ed25519" >/dev/null 2>&1 || true
+		$SUDO chmod 600 "$STATE_DIR/hub_router_ed25519" 2>/dev/null || true
+		$SUDO chmod 644 "$STATE_DIR/hub_router_ed25519.pub" 2>/dev/null || true
+	fi
 }
 
 install_python_deps() {

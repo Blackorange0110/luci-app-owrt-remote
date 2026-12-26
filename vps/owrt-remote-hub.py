@@ -526,6 +526,33 @@ def ensure_state():
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
 
+def ensure_hub_router_ssh_key():
+    ensure_state()
+    key_file = STATE_DIR / "hub_router_ed25519"
+    pub_file = STATE_DIR / "hub_router_ed25519.pub"
+    if not key_file.is_file():
+        try:
+            subprocess.run(
+                ["ssh-keygen", "-t", "ed25519", "-N", "", "-C", "owrt-hub", "-f", str(key_file)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            if key_file.is_file():
+                os.chmod(key_file, 0o600)
+            if pub_file.is_file():
+                os.chmod(pub_file, 0o644)
+        except Exception:
+            pass
+    if pub_file.is_file():
+        try:
+            return pub_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+    return ""
+
+
 def read_or_make_token(path):
     ensure_state()
     if path.exists():
@@ -5666,6 +5693,14 @@ def build_openwrt_config_lines(payload, mode="manual"):
         "owrt-remote render-client",
         "/etc/init.d/owrt-remote enable",
     ]
+    if mode != "ssh-apply":
+        hub_pubkey = ensure_hub_router_ssh_key()
+        if hub_pubkey:
+            lines.extend([
+                "mkdir -p /etc/dropbear && chmod 0700 /etc/dropbear",
+                f"grep -qxF '{sh_quote(hub_pubkey)}' /etc/dropbear/authorized_keys 2>/dev/null || printf '%s\\n' '{sh_quote(hub_pubkey)}' >> /etc/dropbear/authorized_keys",
+                "chmod 0600 /etc/dropbear/authorized_keys",
+            ])
     if mode == "ssh-apply":
         lines.extend(
             [
@@ -20843,6 +20878,7 @@ class App:
         self.hub_update = HubUpdateManager()
         self.router_admin_lock = threading.RLock()
         self.file_manager = hub_file_manager_module().Manager(self.db_path.parent / "file-manager")
+        ensure_hub_router_ssh_key()
 
     def xray_maintenance(self, action):
         with self.router_admin_lock:
